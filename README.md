@@ -41,7 +41,7 @@ cd NinebotDebug-iOS
 # 可选：./publish.sh <token> my-repo my-account
 ```
 
-脚本会：建私有仓库 → 推送 → 等 GitHub Actions（macos-14）构建 → 把
+脚本会：建私有仓库 `jiuhao` → 推送 → 等 GitHub Actions（macos-15-intel）构建 → 把
 `NinebotDebug-unsigned.ipa` 下载到 `/var/minis/shared/`。
 失败时会打印失败的步骤名和 run 链接。
 
@@ -61,7 +61,7 @@ open NinebotDebug.xcodeproj
 # 在 Signing & Capabilities 里选择自己的 Team，然后 Run
 ```
 
-或者推送到 GitHub，Actions 会自动跑 `macos-14` 构建：
+或者推送到 GitHub，Actions 会自动跑 `macos-15-intel` 构建：
 
 - 产物：`Actions → Build unsigned IPA → Artifacts → NinebotDebug-unsigned-ipa`
 - 得到 `NinebotDebug-unsigned.ipa`（**未签名**，不能直接双击安装）

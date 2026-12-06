@@ -9,7 +9,7 @@
 set -euo pipefail
 
 TOKEN="${1:-${GITHUB_TOKEN:-}}"
-REPO="${2:-NinebotDebug-iOS}"
+REPO="${2:-jiuhao}"
 OWNER="${3:-}"
 API="https://api.github.com"
 OUT_DIR="${OUT_DIR:-/var/minis/shared}"
@@ -66,8 +66,9 @@ git branch -M main 2>/dev/null || true
 git remote remove origin 2>/dev/null || true
 git remote add origin "https://x-access-token:${TOKEN}@github.com/${OWNER}/${REPO}.git"
 if ! git push -q -u origin main 2>/tmp/push.err; then
-  echo "  首次推送被拒，尝试强制覆盖"
-  git push -q -u origin main --force 2>&1 | sed "s/${TOKEN}/***/g"
+  echo "  推送失败；目标仓库可能已有不同历史。为避免覆盖远端提交，脚本不会强制推送。" >&2
+  sed "s/${TOKEN}/***/g" /tmp/push.err >&2
+  exit 1
 fi
 git remote set-url origin "https://github.com/${OWNER}/${REPO}.git"
 
