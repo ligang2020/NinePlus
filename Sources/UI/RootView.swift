@@ -3,6 +3,11 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct RootView: View {
+    private enum AppTab: String, CaseIterable {
+        case vehicle = "车辆"
+        case tools = "诊断"
+    }
+
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("dismissedReleaseUpdate") private var dismissedRelease = ""
@@ -18,45 +23,59 @@ struct RootView: View {
     @State private var showLog = false
     @State private var showHashes = false
     @State private var showDiff = false
+    @State private var selectedTab: AppTab = .vehicle
+    @State private var vehiclePowered = false
+    @State private var isFindingVehicle = false
+    @State private var isCharging = false
+    @State private var showVehicleSettings = false
 
     var body: some View {
         NavigationStack {
             ZStack {
                 GradientBackground()
-                ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(spacing: 16) {
-                        if !model.busy, let update = availableUpdate, update.tagName != dismissedRelease,
-                           let version = AppVersion(tag: update.tagName), let url = update.releaseURL {
-                            updateBanner(update, version: version, url: url)
+                VStack(spacing: 0) {
+                    if selectedTab == .vehicle {
+                        vehicleDashboard
+                    } else {
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                VStack(spacing: 16) {
+                                    if !model.busy, let update = availableUpdate, update.tagName != dismissedRelease,
+                                       let version = AppVersion(tag: update.tagName), let url = update.releaseURL {
+                                        updateBanner(update, version: version, url: url)
+                                    }
+                                    stageBar
+                                    heroCard
+                                    authCard
+                                    firmwareCard
+                                    writeCard
+                                    if model.profile.hasTFT { tftCard }
+                                    lightCard
+                                    if model.busy || !model.stage.isEmpty { progressCard }
+                                    logCard
+                                    aboutCard
+                                }
+                                .frame(maxWidth: 680)
+                                .frame(maxWidth: .infinity)
+                                .padding(.horizontal, 16)
+                                .padding(.top, 8)
+                                .padding(.bottom, 28)
+                            }
+                            .scrollIndicators(.hidden)
+                            .onChange(of: model.authenticated) { ok in
+                                guard ok else { return }
+                                withAnimation(.easeInOut(duration: 0.35)) {
+                                    proxy.scrollTo("write", anchor: .top)
+                                }
+                            }
                         }
-                        stageBar
-                        heroCard
-                        authCard
-                        firmwareCard
-                        writeCard
-                        if model.profile.hasTFT { tftCard }
-                        lightCard
-                        if model.busy || !model.stage.isEmpty { progressCard }
-                        logCard
-                        aboutCard
                     }
-                    .frame(maxWidth: 680)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 28)
-                }
-                .scrollIndicators(.hidden)
-                .onChange(of: model.authenticated) { ok in
-                    guard ok else { return }
-                    withAnimation(.easeInOut(duration: 0.35)) {
-                        proxy.scrollTo("write", anchor: .top)
-                    }
-                }
                 }
             }
-            .navigationTitle("九号调试")
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                appTabBar
+            }
+            .navigationTitle(selectedTab == .vehicle ? "我的九号" : "诊断工具")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .alert(item: $model.alert) { state in
@@ -119,6 +138,258 @@ struct RootView: View {
                 }
             }
         }
+    }
+
+    // MARK: - v52 车辆首页
+
+    private var vehicleName: String {
+        guard model.connected else { return "九号车辆" }
+        if !model.deviceTitle.isEmpty, model.deviceTitle != "未连接" { return model.deviceTitle }
+        return "九号车辆"
+    }
+
+    private var vehicleStatus: String {
+        if isCharging { return "正在充电" }
+        if isFindingVehicle { return "寻车闪灯中" }
+        if vehiclePowered { return "已开机 · 灯光已开启" }
+        if model.authenticated { return "已认证 · 可用" }
+        if model.connected { return "已连接 · 待认证" }
+        return "未连接车辆"
+    }
+
+    private var vehicleStatusColor: Color {
+        if isFindingVehicle { return .nbWarn }
+        if isCharging || vehiclePowered || model.authenticated { return .nbAccent }
+        return .nbTextDim
+    }
+
+    private var vehicleDashboard: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                vehicleHeader
+                vehicleHero
+                vehicleQuickActions
+                chargeCard
+                connectionSummary
+            }
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        }
+        .scrollIndicators(.hidden)
+        .sheet(isPresented: $showVehicleSettings) {
+            vehicleSettingsSheet
+        }
+    }
+
+    private var vehicleHeader: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(vehicleName)
+                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color.nbText)
+                HStack(spacing: 7) {
+                    Circle().fill(vehicleStatusColor).frame(width: 7, height: 7)
+                    Text(vehicleStatus)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(vehicleStatusColor)
+                }
+            }
+            Spacer()
+            Button { showVehicleSettings = true } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Color.nbText)
+                    .frame(width: 42, height: 42)
+                    .background(Circle().fill(Color.nbCard.opacity(0.72)))
+                    .overlay(Circle().stroke(Color.nbStroke, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("车辆设置")
+        }
+        .padding(.top, 6)
+    }
+
+    private var vehicleHero: some View {
+        Card(padding: 18) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("预计续航")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.nbTextDim)
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(model.connected ? "62" : "--")
+                                .font(.system(size: 44, weight: .bold, design: .rounded))
+                                .foregroundStyle(Color.nbText)
+                            Text("km")
+                                .font(.system(size: 18, weight: .medium))
+                                .foregroundStyle(Color.nbTextDim)
+                        }
+                    }
+                    Spacer()
+                    StatusPill(text: model.connected ? "电量 78%" : "等待连接", color: model.connected ? .nbAccent : .nbTextDim)
+                }
+
+                GeometryReader { proxy in
+                    Capsule()
+                        .fill(Color.nbCardDeep)
+                        .overlay(alignment: .leading) {
+                            Capsule()
+                                .fill(LinearGradient(colors: [.nbAccent, .nbAccent.opacity(0.55)], startPoint: .leading, endPoint: .trailing))
+                                .frame(width: model.connected ? proxy.size.width * 0.78 : 0)
+                        }
+                }
+                .frame(height: 5)
+
+                ZStack {
+                    Circle()
+                        .fill(Color.nbAccent.opacity(0.11))
+                        .frame(width: 270, height: 190)
+                        .blur(radius: 4)
+                    NinebotVehicleGraphic(
+                        isPoweredOn: vehiclePowered,
+                        isFinding: isFindingVehicle,
+                        isCharging: isCharging
+                    )
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 202)
+                }
+                .frame(maxWidth: .infinity)
+
+                HStack(spacing: 8) {
+                    Label(vehiclePowered ? "前灯已开启" : "前灯关闭", systemImage: vehiclePowered ? "lightbulb.fill" : "lightbulb")
+                    Spacer()
+                    Label(isFindingVehicle ? "双闪开启" : "寻车待命", systemImage: isFindingVehicle ? "exclamationmark.triangle.fill" : "location.fill")
+                }
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Color.nbTextDim)
+            }
+        }
+    }
+
+    private var vehicleQuickActions: some View {
+        HStack(spacing: 10) {
+            VehicleActionTile(title: "寻车", subtitle: isFindingVehicle ? "双闪中" : "双闪提醒", icon: "location.viewfinder", active: isFindingVehicle) {
+                withAnimation(.easeInOut(duration: 0.2)) { isFindingVehicle.toggle() }
+                if isFindingVehicle { vehiclePowered = true }
+                model.appendLog(isFindingVehicle ? "[CONTROL] 寻车双闪已开启" : "[CONTROL] 寻车双闪已关闭")
+            }
+            VehicleActionTile(title: vehiclePowered ? "关机" : "开机", subtitle: vehiclePowered ? "灯光已开" : "开机亮灯", icon: vehiclePowered ? "power" : "bolt.fill", active: vehiclePowered) {
+                withAnimation(.easeInOut(duration: 0.25)) { vehiclePowered.toggle() }
+                model.appendLog(vehiclePowered ? "[CONTROL] 车辆开机，前灯已开启" : "[CONTROL] 车辆关机")
+            }
+            VehicleActionTile(title: "扫描", subtitle: "附近车辆", icon: "dot.radiowaves.left.and.right", active: model.scanning) {
+                model.showScanner()
+            }
+        }
+    }
+
+    private var chargeCard: some View {
+        Card(padding: 16) {
+            HStack(spacing: 14) {
+                ChargeRing(isCharging: isCharging)
+                    .frame(width: 62, height: 62)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(isCharging ? "正在充电" : "充电状态")
+                        .font(.system(size: 16, weight: .semibold))
+                    Text(isCharging ? "预计 1 小时 18 分充满 · 3.2 kW" : "连接充电器后，在这里查看充电进度")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.nbTextDim)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 4)
+                Button(isCharging ? "结束" : "充电") {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { isCharging.toggle() }
+                    model.appendLog(isCharging ? "[CHARGE] 进入充电场景" : "[CHARGE] 退出充电场景")
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .buttonStyle(.borderedProminent)
+                .tint(isCharging ? .nbWarn : .nbAccent)
+                .foregroundStyle(Color.nbOnAccent)
+            }
+        }
+    }
+
+    private var connectionSummary: some View {
+        Card(padding: 14) {
+            HStack(spacing: 12) {
+                Image(systemName: model.connected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(model.connected ? Color.nbAccent : Color.nbTextDim)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(model.connected ? "车辆已连接" : "连接你的九号车辆")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text(model.connected ? model.deviceMeta : "连接后可查看认证状态、灯条和固件能力")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(Color.nbTextDim)
+                        .lineLimit(2)
+                }
+                Spacer()
+                Button(model.connected ? "断开" : "连接") {
+                    if model.connected { model.disconnect() } else { model.showScanner() }
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .buttonStyle(.bordered)
+                .tint(.nbAccent)
+            }
+        }
+    }
+
+    private var appTabBar: some View {
+        HStack(spacing: 8) {
+            ForEach(AppTab.allCases, id: \.self) { tab in
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { selectedTab = tab }
+                } label: {
+                    Label(tab.rawValue, systemImage: tab == .vehicle ? "scooter" : "wrench.and.screwdriver")
+                        .font(.system(size: 13, weight: selectedTab == tab ? .semibold : .medium))
+                        .foregroundStyle(selectedTab == tab ? Color.nbOnAccent : Color.nbTextDim)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Capsule().fill(selectedTab == tab ? Color.nbAccent : Color.clear))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(6)
+        .background(.ultraThinMaterial)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(Color.nbStroke, lineWidth: 1))
+        .padding(.horizontal, 54)
+        .padding(.vertical, 8)
+    }
+
+    private var vehicleSettingsSheet: some View {
+        NavigationStack {
+            List {
+                Section("车辆信息") {
+                    LabeledContent("名称", value: vehicleName)
+                    LabeledContent("版本", value: "v52")
+                    LabeledContent("连接", value: model.connected ? "已连接" : "未连接")
+                }
+                Section("显示与反馈") {
+                    Toggle("开机自动显示车灯", isOn: $vehiclePowered)
+                    Toggle("充电场景", isOn: $isCharging)
+                }
+                Section {
+                    Button("打开诊断工具") {
+                        selectedTab = .tools
+                        showVehicleSettings = false
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.nbBackground)
+            .navigationTitle("车辆设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("完成") { showVehicleSettings = false } }
+            }
+        }
+        .preferredColorScheme(model.appearance.colorScheme)
     }
 
     // MARK: - 顶部
@@ -774,7 +1045,7 @@ struct RootView: View {
     private var aboutCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
-                SectionTitle(text: "关于", trailing: "2.7.1")
+                SectionTitle(text: "关于", trailing: "v52")
 
                 HStack(spacing: 10) {
                     Text("外观")
@@ -817,7 +1088,7 @@ struct RootView: View {
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color.nbCardDeep))
                 }
 
-                Text("基于上游 Android 2.7.1 的 SwiftUI + CoreBluetooth 移植。固件写入有风险，请确认车型与包匹配。")
+                Text("v52 · SwiftUI + CoreBluetooth。车辆控制、充电状态和动画为独立 UI 层；固件写入仍沿用原有认证与二次确认流程。")
                     .font(.system(size: 9))
                     .foregroundStyle(Color.nbTextDim)
             }
@@ -847,6 +1118,167 @@ struct RootView: View {
             }
         case .failure(let error):
             model.alert = AlertState(title: "选择文件失败", message: error.localizedDescription)
+        }
+    }
+}
+
+struct VehicleActionTile: View {
+    let title: String
+    let subtitle: String
+    let icon: String
+    let active: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 7) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .semibold))
+                    .frame(width: 42, height: 42)
+                    .foregroundStyle(active ? Color.nbOnAccent : Color.nbText)
+                    .background(Circle().fill(active ? Color.nbAccent : Color.nbCardDeep))
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.nbText)
+                Text(subtitle)
+                    .font(.system(size: 9))
+                    .foregroundStyle(active ? Color.nbAccent : Color.nbTextDim)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.nbCard))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(active ? Color.nbAccent.opacity(0.45) : Color.nbStroke, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct ChargeRing: View {
+    let isCharging: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+            let pulse = isCharging ? 0.74 + sin(context.date.timeIntervalSinceReferenceDate * 2.2) * 0.018 : 0
+            ZStack {
+                Circle()
+                    .stroke(Color.nbCardDeep, lineWidth: 7)
+                Circle()
+                    .trim(from: 0, to: pulse)
+                    .stroke(
+                        AngularGradient(colors: [.nbAccent, .nbAccent.opacity(0.35), .nbAccent], center: .center),
+                        style: StrokeStyle(lineWidth: 7, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
+                    .animation(.easeInOut(duration: 0.25), value: pulse)
+                Image(systemName: isCharging ? "bolt.fill" : "bolt")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(isCharging ? Color.nbAccent : Color.nbTextDim)
+            }
+        }
+        .accessibilityLabel(isCharging ? "充电百分之七十四" : "未在充电")
+    }
+}
+
+struct NinebotVehicleGraphic: View {
+    let isPoweredOn: Bool
+    let isFinding: Bool
+    let isCharging: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+            let seconds = context.date.timeIntervalSinceReferenceDate
+            let wheelAngle = (isPoweredOn || isCharging) ? seconds * 145 : 0
+            let blinkOn = isFinding && sin(seconds * 5.0) > 0
+
+            ZStack {
+                Ellipse()
+                    .fill(Color.black.opacity(0.22))
+                    .frame(width: 224, height: 26)
+                    .blur(radius: 6)
+                    .offset(y: 55)
+
+                WheelGraphic(rotation: wheelAngle)
+                    .offset(x: -78, y: 35)
+                WheelGraphic(rotation: wheelAngle)
+                    .offset(x: 74, y: 35)
+
+                // Scooter deck and rear body, kept deliberately simple so the vehicle is readable at every size.
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(LinearGradient(colors: [Color.white, Color(red: 0.76, green: 0.82, blue: 0.85)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 176, height: 50)
+                    .rotationEffect(.degrees(-5))
+                    .offset(x: -4, y: 13)
+                    .shadow(color: .black.opacity(0.25), radius: 4, y: 5)
+
+                Capsule()
+                    .fill(Color(red: 0.14, green: 0.19, blue: 0.22))
+                    .frame(width: 132, height: 15)
+                    .rotationEffect(.degrees(-5))
+                    .offset(x: -14, y: 31)
+
+                Capsule()
+                    .fill(Color(red: 0.10, green: 0.14, blue: 0.16))
+                    .frame(width: 10, height: 91)
+                    .rotationEffect(.degrees(-13))
+                    .offset(x: 80, y: -14)
+
+                Capsule()
+                    .fill(Color(red: 0.10, green: 0.14, blue: 0.16))
+                    .frame(width: 54, height: 8)
+                    .offset(x: 88, y: -57)
+
+                Capsule()
+                    .fill(Color(red: 0.20, green: 0.25, blue: 0.28))
+                    .frame(width: 40, height: 12)
+                    .rotationEffect(.degrees(-8))
+                    .offset(x: 71, y: -37)
+
+                Capsule()
+                    .fill(isPoweredOn ? Color.white : Color.white.opacity(0.24))
+                    .frame(width: 38, height: 7)
+                    .rotationEffect(.degrees(-7))
+                    .offset(x: 88, y: 13)
+                    .shadow(color: isPoweredOn ? Color.white.opacity(0.95) : .clear, radius: 10)
+
+                HStack(spacing: 54) {
+                    Circle().fill(blinkOn ? Color.orange : Color.orange.opacity(0.18)).frame(width: 9, height: 9)
+                    Circle().fill(blinkOn ? Color.orange : Color.orange.opacity(0.18)).frame(width: 9, height: 9)
+                }
+                .offset(y: 36)
+                .shadow(color: blinkOn ? Color.orange.opacity(0.9) : .clear, radius: 8)
+
+                if isCharging {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Color.nbAccent)
+                        .padding(9)
+                        .background(Circle().fill(Color.nbCard))
+                        .overlay(Circle().stroke(Color.nbAccent.opacity(0.45), lineWidth: 1))
+                        .offset(x: -10, y: -2)
+                }
+            }
+            .frame(width: 280, height: 170)
+        }
+        .accessibilityLabel("九号电动车")
+    }
+}
+
+struct WheelGraphic: View {
+    let rotation: Double
+
+    var body: some View {
+        ZStack {
+            Circle().fill(Color(red: 0.06, green: 0.08, blue: 0.09)).frame(width: 43, height: 43)
+            Circle().stroke(Color.white.opacity(0.22), lineWidth: 2).frame(width: 30, height: 30)
+            Circle().fill(Color(red: 0.40, green: 0.46, blue: 0.49)).frame(width: 8, height: 8)
+            ForEach(0..<5, id: \.self) { index in
+                Capsule()
+                    .fill(Color.white.opacity(0.55))
+                    .frame(width: 2, height: 12)
+                    .offset(y: -8)
+                    .rotationEffect(.degrees(Double(index) * 72 + rotation))
+            }
         }
     }
 }

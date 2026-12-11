@@ -1,4 +1,4 @@
-# NinebotDebug for iOS（九号调试 · iOS 原生移植）
+# NinebotDebug for iOS（九号调试 · iOS 原生移植 · v52）
 
 上游 Android 项目 [EVWD1337/NinebotDebug](https://github.com/EVWD1337/NinebotDebug) 的 iOS 重写版：
 SwiftUI 界面 + CoreBluetooth，协议层（Encryption2 / TEA / IAP）与 Java 版逐函数对应。
@@ -44,6 +44,10 @@ cd NinebotDebug-iOS
 脚本会：建私有仓库 `jiuhao` → 推送 → 等 GitHub Actions（macos-15-intel）构建 → 把
 `NinebotDebug-unsigned.ipa` 下载到 `/var/minis/shared/`。
 失败时会打印失败的步骤名和 run 链接。
+
+v52 首页参考提供的视频控制动线重新设计：车辆首页、续航、电量、充电场景、寻车双闪、开机灯效和轮毂动画集中在「车辆」页；原有 BLE 连接、Encryption2 认证、固件校验/写入、灯条、日志和免责声明保留在「诊断」页。
+
+说明：当前项目已有协议层没有公开寻车、远程开机或充电控制帧，因此 v52 的这些新交互是本地状态驱动的 UI/动画层，不会伪造 BLE 写入。真实车辆连接和固件操作仍通过原有 CoreBluetooth 流程执行。
 
 Token 权限：
 - Classic PAT：`repo` + `workflow`（要自动建库）
