@@ -89,6 +89,8 @@ struct VehicleGarageView: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showsAppearance = false
+    @State private var showsCabinControls = false
+    @State private var cabin = HighlandCabin()
     @AppStorage("NinePlus.garage.stageBackdrop") private var backdrop: GarageBackdrop = .studio
     @AppStorage("NinePlus.garage.lighting") private var lighting: GarageLighting = .automatic
     @AppStorage("NinePlus.garage.paint") private var paintHex = GaragePaint.defaultHex
@@ -123,9 +125,12 @@ struct VehicleGarageView: View {
                     .zIndex(1)
                 GarageCarStage(appearance: appearance, liveWeather: liveWeather, isDay: isDay,
                                isDriving: isDriving, speed: state.currentSpeedKmh, isCharging: isCharging,
-                               entranceID: entranceID)
+                               entranceID: entranceID, cabin: isDriving ? HighlandCabin() : cabin)
                     .frame(height: chargingPage ? 265 : 298)
                 footer.padding(.horizontal, 18).padding(.bottom, 17)
+                if !chargingPage && showsCabinControls && !isDriving {
+                    cabinControls.padding(.horizontal, 18).padding(.bottom, 16)
+                }
             }
             .frame(maxWidth: .infinity)
             .background { GarageStageBackdrop(appearance: appearance, liveWeather: liveWeather, isDay: isDay) }
@@ -136,6 +141,10 @@ struct VehicleGarageView: View {
                 .strokeBorder(.white.opacity(0.13), lineWidth: 1)
                 .allowsHitTesting(false)
         }
+        .onChange(of: isDriving) { _, driving in
+            if driving { cabin = HighlandCabin() }
+        }
+        .onChange(of: entranceID) { _, _ in cabin = HighlandCabin() }
         .sheet(isPresented: $showsAppearance) {
             GarageAppearanceView(appearance: appearance, liveWeather: liveWeather) { selection in
                 backdrop = selection.backdrop
@@ -236,18 +245,60 @@ struct VehicleGarageView: View {
                 }
             } else {
                 HStack(spacing: 6) {
-                    Label("拖动查看 3D", systemImage: "rotate.3d")
+                    Label("拖动旋转 · 双指缩放", systemImage: "rotate.3d")
                     Spacer(minLength: 5)
-                    if weather == .ice {
-                        Label("路面结冰风险", systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(Color(red: 1, green: 0.82, blue: 0.50))
+                    Button {
+                        showsCabinControls.toggle()
+                    } label: {
+                        Label("车模控制", systemImage: showsCabinControls ? "chevron.up" : "chevron.down")
+                            .labelStyle(.titleAndIcon)
+                            .padding(.horizontal, 11)
+                            .frame(minHeight: 44)
+                            .background(.white.opacity(0.11), in: .capsule)
                     }
+                    .buttonStyle(.plain)
+                    .disabled(isDriving)
+                    .opacity(isDriving ? 0.45 : 1)
+                    .accessibilityValue(isDriving ? "行驶中不可用" : showsCabinControls ? "已展开" : "已折叠")
+                }
+                if weather == .ice {
+                    Label("路面结冰风险", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Color(red: 1, green: 0.82, blue: 0.50))
                 }
             }
         }
         .font(.footnote.weight(.semibold))
         .foregroundStyle(.white.opacity(0.88))
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var cabinControls: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 134 : 85), spacing: 7)], spacing: 7) {
+            ForEach(HighlandPanel.allCases) { panel in
+                let opened = cabin.openPanels.contains(panel)
+                cabinButton(panel.title, image: panel == .frunk ? "car.front.fill" : panel == .trunk ? "car.rear.fill" : "door.left.hand.open",
+                            selected: opened, value: opened ? "已打开" : "已关闭") {
+                    if opened { cabin.openPanels.remove(panel) } else { cabin.openPanels.insert(panel) }
+                }
+            }
+            cabinButton("中控屏", image: "display", selected: cabin.screenOn, value: cabin.screenOn ? "已点亮" : "已熄灭") {
+                cabin.screenOn.toggle()
+            }
+        }
+    }
+
+    private func cabinButton(_ title: String, image: String, selected: Bool, value: String,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: image)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(selected ? Color(red: 0.64, green: 1, blue: 0.84) : .white)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(.white.opacity(selected ? 0.19 : 0.09), in: .rect(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(value)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var timeToCharge: some View {
@@ -271,6 +322,7 @@ private struct GarageCarStage: View {
     var speed: Double? = nil
     var isCharging = false
     var entranceID: String? = nil
+    var cabin = HighlandCabin()
 
     var body: some View {
         let weather = appearance.weather(liveWeather)
@@ -283,7 +335,8 @@ private struct GarageCarStage: View {
             entranceID: entranceID,
             backdrop: appearance.backdrop,
             paintHex: appearance.paintHex,
-            paintFinish: appearance.finish
+            paintFinish: appearance.finish,
+            cabin: cabin
         )
         .mask {
             LinearGradient(stops: [

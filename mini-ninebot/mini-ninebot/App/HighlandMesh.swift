@@ -1,6 +1,39 @@
 import SceneKit
 import UIKit
 
+enum HighlandPanel: String, CaseIterable, Identifiable {
+    case frontLeft, frontRight, rearLeft, rearRight, frunk, trunk
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .frontLeft: "左前门"
+        case .frontRight: "右前门"
+        case .rearLeft: "左后门"
+        case .rearRight: "右后门"
+        case .frunk: "前备厢"
+        case .trunk: "尾门"
+        }
+    }
+
+    var openRotation: SCNVector3 {
+        switch self {
+        case .frontLeft: SCNVector3(0, -Float.pi / 3, 0)
+        case .frontRight: SCNVector3(0, Float.pi / 3, 0)
+        case .rearLeft: SCNVector3(0, -Float.pi / 3.5, 0)
+        case .rearRight: SCNVector3(0, Float.pi / 3.5, 0)
+        case .frunk: SCNVector3(0, 0, Float.pi / 3.2)
+        case .trunk: SCNVector3(0, 0, -Float.pi / 2.6)
+        }
+    }
+}
+
+struct HighlandCabin: Equatable {
+    var openPanels: Set<HighlandPanel> = []
+    var screenOn = false
+}
+
 /// Mesh and texture data from the bundled CC BY 4.0 Highland model.
 @MainActor
 struct HighlandMesh {
@@ -8,6 +41,7 @@ struct HighlandMesh {
         let mesh: [Part]
         let textures: [[Int]]
         let pivots: [[Float]]
+        let hinges: [String: [Float]]
         let materials: [Material]
     }
 
@@ -34,6 +68,8 @@ struct HighlandMesh {
 
     let car = SCNNode()
     let wheels: [SCNNode] = (0..<4).map { _ in SCNNode() }
+    var panels: [HighlandPanel: SCNNode] = [:]
+    var screen: SCNMaterial?
     var lamps = [SCNMaterial]()
     var glass = [SCNMaterial]()
     var paint = [SCNMaterial]()
@@ -54,10 +90,22 @@ struct HighlandMesh {
             car.addChildNode(wheel)
         }
 
+        for panel in HighlandPanel.allCases {
+            guard let pivot = manifest.hinges[panel.rawValue], pivot.count == 3 else { continue }
+            let node = SCNNode()
+            node.name = panel.rawValue
+            node.position = SCNVector3(pivot[0], pivot[1], pivot[2])
+            car.addChildNode(node)
+            panels[panel] = node
+        }
+
         var materials = [String: SCNMaterial]()
         for part in manifest.mesh {
             let isLamp = part.part == "headlight"
-            let key = isLamp ? "headlight" : String(part.material)
+            let isScreen = part.part == "screen"
+            let isDoorGlass = manifest.materials[part.material].alphaMode == "BLEND" && HighlandPanel(rawValue: part.part) != nil
+            let key = isLamp || isScreen || part.part == "headlightLens" || isDoorGlass
+                ? "\(part.material)-\(part.part)" : String(part.material)
             let material: SCNMaterial
             if let existing = materials[key] {
                 material = existing
@@ -83,6 +131,13 @@ struct HighlandMesh {
 
                 if source.alphaMode == "BLEND" {
                     material.diffuse.contents = UIColor(red: 0.021, green: 0.025, blue: 0.029, alpha: 1)
+                    if part.part == "headlightLens" {
+                        material.transparency = 0.35
+                        material.writesToDepthBuffer = false
+                    } else if HighlandPanel(rawValue: part.part) != nil {
+                        material.transparency = surface.baseColorFactor?.last ?? 0.52
+                        material.writesToDepthBuffer = false
+                    }
                     material.metalness.contents = 0.04
                     material.roughness.contents = 0.22
                     glass.append(material)
@@ -108,6 +163,13 @@ struct HighlandMesh {
                     material.emission.intensity = 0
                     lamps.append(material)
                 }
+                if isScreen {
+                    material.diffuse.contents = UIColor(white: 0.018, alpha: 1)
+                    material.roughness.contents = 0.30
+                    material.emission.contents = surface.baseColorTexture.flatMap { textures[$0.index] }
+                    material.emission.intensity = 0
+                    screen = material
+                }
                 materials[key] = material
             }
 
@@ -125,6 +187,8 @@ struct HighlandMesh {
             let node = SCNNode(geometry: geometry)
             if part.part.hasPrefix("wheel"), let index = part.part.last?.wholeNumberValue {
                 wheels[index].addChildNode(node)
+            } else if let panel = HighlandPanel(rawValue: part.part), let hinge = panels[panel] {
+                hinge.addChildNode(node)
             } else {
                 car.addChildNode(node)
             }

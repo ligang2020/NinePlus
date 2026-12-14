@@ -16,7 +16,9 @@ assert raw[:4] == b'glTF'
 header_length = struct.unpack_from('<I', raw, 12)[0]
 gltf = json.loads(raw[20:20 + header_length])
 binary = memoryview(raw)[28 + header_length:]
-assert gltf['asset']['extras']['title'] == '2024 Tesla Model 3'
+source_hash = hashlib.sha256(raw).hexdigest()
+if source_hash != '6ef6933d93ee0812d4049446a38e9b46273cab03b21be1e2ef1d502eccdb684b':
+    raise ValueError('Use the original GLB revision linked in docs/highland-asset.md.')
 
 
 def view(index):
@@ -42,7 +44,61 @@ def point(x, y, z):
 
 
 payload = bytearray()
-manifest = {'mesh': [], 'textures': [], 'pivots': [point(x, y, 1.28056) for x, y in wheels]}
+hinges = {
+    'frontLeft': (0.90, 0.59, -0.83),
+    'frontRight': (0.90, 0.59, 0.83),
+    'rearLeft': (-0.22, 0.59, -0.85),
+    'rearRight': (-0.22, 0.59, 0.85),
+    'frunk': (1.14, 0.86, 0),
+    'trunk': (-1.92, 1.09, 0),
+}
+manifest = {'mesh': [], 'textures': [], 'pivots': [point(x, y, 1.28056) for x, y in wheels],
+            'hinges': hinges}
+
+
+def components(vertices, faces, weld_digits=None):
+    """Assign a connected-component ID to each triangle in source order."""
+    parents = list(range(len(faces)))
+
+    def root(i):
+        while parents[i] != i:
+            parents[i] = parents[parents[i]]
+            i = parents[i]
+        return i
+
+    keys = (range(len(vertices)) if weld_digits is None else
+            [tuple(round(c, weld_digits) for c in vertex) for vertex in vertices])
+    seen = {}
+    for i, face in enumerate(faces):
+        for vertex in face:
+            other = seen.setdefault(keys[vertex], i)
+            parents[root(other)] = root(i)
+    numbered = {}
+    return [numbered.setdefault(root(i), len(numbered)) for i in range(len(faces))]
+
+
+# Source mesh IDs and welded component IDs from the pinned model. Explicit
+# assignment preserves the window seals, handles and door cards across materials.
+MOVING_COMPONENTS = {
+    3: {'rearLeft': (0,), 'rearRight': (1,)},
+    4: {'rearLeft': (0, 1, 2), 'rearRight': (3, 4, 5),
+        'frontLeft': (6, 7, 8, 9), 'frontRight': (10, 11, 12, 13)},
+    5: {'rearLeft': (0,), 'frontLeft': (1,)},
+    6: {'frontLeft': (0,), 'frontRight': (1,)},
+    7: {'rearRight': (0,), 'frontRight': (1,)},
+    9: {'frunk': (0,), 'rearLeft': (3, 7), 'frontLeft': (10, 11),
+        'frontRight': (14,)},
+    10: {'frunk': (0, 1), 'frontLeft': (2,), 'frontRight': (3,), 'trunk': (8, 11)},
+    11: {'frunk': (105,), 'rearLeft': (239,), 'rearRight': (237,),
+         'frontLeft': (259, 266, 267), 'frontRight': (235, 236, 268)},
+    14: {'trunk': (0, 1, 2, 3, 6, 7, 8)},
+    15: {'trunk': (2, 5)},
+}
+
+# The lid and rear surround touch at several vertices in the source. Use
+# unwelded UV islands for the deck, lip and outer face below the lip.
+TRUNK_SHELL = {326, 327, 328, 329, 330, 351, 352, 397, 398, 401}
+
 
 
 def append(data):
@@ -54,33 +110,56 @@ def append(data):
 for texture in gltf['textures']:
     manifest['textures'].append(append(view(gltf['images'][texture['source']]['bufferView'])))
 
-for mesh in gltf['meshes']:
+for mesh_id, mesh in enumerate(gltf['meshes']):
     for primitive in mesh['primitives']:
         attributes = primitive['attributes']
         positions = accessor(attributes['POSITION'], '<3f')
         normals = accessor(attributes['NORMAL'], '<3f')
-        values = accessor(primitive['indices'], '<I')
+        index_type = gltf['accessors'][primitive['indices']]['componentType']
+        values = [v[0] for v in accessor(primitive['indices'], {5121: '<B', 5123: '<H', 5125: '<I'}[index_type])]
+        faces = [values[i:i + 3] for i in range(0, len(values), 3)]
+        normalized = [point(*p) for p in positions]
+        part_map = {component: part for part, ids in MOVING_COMPONENTS.get(mesh_id, {}).items()
+                    for component in ids}
+        welded = components(normalized, faces, 4) if part_map else [None] * len(faces)
+        fine = components(normalized, faces, 6) if mesh_id == 9 else None
+        islands = components(normalized, faces) if mesh_id == 9 else None
         texcoords = accessor(attributes['TEXCOORD_0'], '<2f') if 'TEXCOORD_0' in attributes else None
         material = primitive['material']
         groups = {}
-        for i in range(0, len(values), 3):
-            face = tuple(value[0] for value in values[i:i + 3])
+        for i, face in enumerate(faces):
             x, y, z = (sum(positions[j][axis] for j in face) / 3 for axis in range(3))
             wheel = (2 if x > -5.35 else 0) + (1 if y > -9.93 else 0)
             cx, cy = wheels[wheel]
             within_wheel = abs(y - cy) < 0.62 and (x - cx)**2 + (z - 1.28056)**2 < 1.22**2
             part = f'wheel{wheel}' if material in (12, 16) or (material == 11 and within_wheel) else 'body'
+            part = part_map.get(welded[i], part)
+            if mesh_id == 9:
+                if fine[i] == 14:
+                    part = 'frontRight'
+                elif fine[i] == 6:
+                    part = 'rearRight'
+                elif islands[i] in TRUNK_SHELL:
+                    part = 'trunk'
+            if mesh_id == 11 and x < -12.45 and 0.61 < z * scale < 0.74:
+                # Lettering follows the face of the lid. Keep bumper and trim fixed.
+                if welded[i] in range(12, 24):
+                    part = 'trunk'
+            if mesh_id == 1:
+                part = 'screen'
+            if mesh_id == 7 and welded[i] not in (0, 1, 2, 5):
+                part = 'headlightLens'
             if material == 15 and x > 1.42 and abs(y + 9.93) > 1.75 and z > 2.07:
                 part = 'headlight'
             groups.setdefault(part, []).extend(face)
 
         for part, indices in groups.items():
             remap = {old: new for new, old in enumerate(dict.fromkeys(indices))}
-            origin = manifest['pivots'][int(part[-1])] if part.startswith('wheel') else (0, 0, 0)
+            origin = manifest['pivots'][int(part[-1])] if part.startswith('wheel') else hinges.get(part, (0, 0, 0))
             assert len(remap) <= 65536
             vertices = bytearray()
             for index in remap:
-                x, y, z = point(*positions[index])
+                x, y, z = normalized[index]
                 nx, ny, nz = normals[index]
                 u, v = texcoords[index] if texcoords else (0, 0)
                 vertices.extend(struct.pack('<8f', x - origin[0], y - origin[1], z - origin[2], nx, nz, -ny, u, v))

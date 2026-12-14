@@ -55,6 +55,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
     var paintHex: Int = GaragePaint.defaultHex
 
     var paintFinish: GaragePaintFinish = .glossy
+    var cabin = HighlandCabin()
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -77,7 +78,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         context.coordinator.update(
             view, driving: isDriving, speed: speed, charging: isCharging, weather: weather,
             isDay: isDay, motion: !reduceMotion && scenePhase == .active, entranceID: entranceID,
-            backdrop: backdrop, paintHex: paintHex, paintFinish: paintFinish
+            backdrop: backdrop, paintHex: paintHex, paintFinish: paintFinish, cabin: cabin
         )
     }
 
@@ -95,12 +96,15 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         private static let snowTexture = UIImage(named: "GarageSnow")
         private var allowsMomentum = true
         private var heading: CGFloat = 0
+        private var zoom: CGFloat = 1
         private var lastPaint: PaintAppearance?
         private let key = SCNLight()
         private let fill = SCNLight()
-        private let charge = SCNLight()
+        private let chargingStation = HighlandChargingStation()
+        private let drivingEffects = HighlandDrivingEffects()
+        private let cabinLight = SCNLight()
+        private var lastCabin = HighlandCabin()
         private var spotlights = [SCNLight]()
-        private var rings = [SCNNode]()
         private var lastEntranceID: String?
         private var lastAppearance: Appearance?
         private var spinDuration: Double?
@@ -129,6 +133,16 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             scene.rootNode.addChildNode(rig)
             rig.addChildNode(turntable)
             if let mesh { turntable.addChildNode(mesh.car) }
+            turntable.addChildNode(drivingEffects.node)
+            turntable.addChildNode(chargingStation.node)
+            cabinLight.type = .omni
+            cabinLight.color = UIColor(red: 0.87, green: 0.91, blue: 1, alpha: 1)
+            cabinLight.attenuationEndDistance = 1.55
+            cabinLight.intensity = 0
+            let cabinLightNode = SCNNode()
+            cabinLightNode.position = SCNVector3(0.02, 1.25, 0)
+            cabinLightNode.light = cabinLight
+            turntable.addChildNode(cabinLightNode)
 
             target.position = SCNVector3(0, 0.35, 0)
             scene.rootNode.addChildNode(target)
@@ -228,35 +242,15 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 spotlights.append(light)
             }
 
-            charge.type = .omni
-            charge.color = UIColor(red: 0.15, green: 1, blue: 0.71, alpha: 1)
-            charge.attenuationEndDistance = 3.5
-            let charger = SCNNode()
-            charger.position = SCNVector3(-1.8, 0.28, 1.28)
-            charger.light = charge
-            scene.rootNode.addChildNode(charger)
-
-            for _ in 0..<3 {
-                let band = SCNTorus(ringRadius: 1.05, pipeRadius: 0.006)
-                let material = SCNMaterial()
-                material.lightingModel = .constant
-                material.diffuse.contents = UIColor(red: 0.43, green: 1, blue: 0.78, alpha: 1)
-                material.blendMode = .add
-                material.writesToDepthBuffer = false
-                band.firstMaterial = material
-                let node = SCNNode(geometry: band)
-                node.position.y = 0.014
-                node.opacity = 0
-                node.castsShadow = false
-                scene.rootNode.addChildNode(node)
-                rings.append(node)
-            }
         }
 
         func update(_ view: SCNView, driving: Bool, speed: Double?, charging: Bool,
                     weather: TeslaWeather?, isDay: Bool, motion: Bool, entranceID: String?,
-                    backdrop: GarageBackdrop, paintHex: Int, paintFinish: GaragePaintFinish) {
+                    backdrop: GarageBackdrop, paintHex: Int, paintFinish: GaragePaintFinish, cabin: HighlandCabin) {
             allowsMomentum = motion
+            let charging = charging && !driving
+            let cabin = driving ? HighlandCabin() : cabin
+            if cabin != lastCabin { applyCabin(cabin, motion: motion) }
             let paint = PaintAppearance(hex: paintHex, finish: paintFinish, weather: weather, isDay: isDay)
             if paint != lastPaint {
                 lastPaint = paint
@@ -284,10 +278,14 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 let headlightEmission = driving ? 1.15 : 0.0
                 mesh?.lamps.forEach { $0.emission.intensity = headlightEmission }
                 spotlights.forEach { $0.intensity = driving ? 720 : 0 }
-                charge.intensity = charging ? 150 : 0
-                if previous?.charging != charging || previous?.motion != motion {
-                    setChargeAnimation(charging: charging, motion: motion)
+                chargingStation.setActive(charging, motion: motion)
+                updateCameraFraming(charging: charging)
+                if charging {
+                    rig.removeAction(forKey: "arrival")
+                    rig.position = SCNVector3Zero
+                    mesh?.wheels.forEach { $0.removeAction(forKey: "rollIn") }
                 }
+                if !motion { applyCabin(cabin, motion: false) }
             }
 
             if let entranceID, entranceID != lastEntranceID {
@@ -295,8 +293,10 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 turntable.removeAction(forKey: "coast")
                 heading = 0
                 turntable.eulerAngles.y = 0
+                zoom = 1
+                updateCameraFraming(charging: charging)
                 rig.removeAction(forKey: "arrival")
-                if motion {
+                if motion && !charging {
                     let distance = 3.7
                     let duration = 1.2
                     rig.position = SCNVector3(-distance, 0, 0)
@@ -322,10 +322,13 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             }
 
             // Quantizing updates prevents jitter when the GPS speed fluctuates.
-            let roundedSpeed = ((max(0, min(speed ?? 15, 120)) / 2).rounded() * 2)
-            let duration = driving && motion && roundedSpeed > 0 ? 2.0 * Double.pi * 0.34 / (roundedSpeed / 3.6) : nil
+            let kmh = speed.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } ?? 15
+            let roundedSpeed = (min(kmh, 120) / 2).rounded() * 2
+            let metersPerSecond = driving && motion ? roundedSpeed / 3.6 : 0
+            let duration = metersPerSecond > 0 ? 2.0 * Double.pi * 0.345 / metersPerSecond : nil
             if spinDuration != duration {
                 spinDuration = duration
+                drivingEffects.setSpeed(metersPerSecond)
                 for wheel in mesh?.wheels ?? [] {
                     wheel.removeAction(forKey: "drive")
                     if let duration {
@@ -411,6 +414,8 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             pan.maximumNumberOfTouches = 1
             pan.delegate = self
             view.addGestureRecognizer(pan)
+            let pinch = UIPinchGestureRecognizer(target: self, action: #selector(zoomCar(_:)))
+            view.addGestureRecognizer(pinch)
             view.isAccessibilityElement = true
             view.accessibilityLabel = "Tesla Model 3 三维车模"
             view.accessibilityCustomActions = [
@@ -445,6 +450,13 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             }
         }
 
+        @objc private func zoomCar(_ pinch: UIPinchGestureRecognizer) {
+            guard pinch.state == .changed, pinch.scale.isFinite, pinch.scale > 0 else { return }
+            zoom = min(max(zoom * pinch.scale, 0.90), 1.85)
+            pinch.scale = 1
+            updateCameraFraming(charging: lastAppearance?.charging == true)
+        }
+
         private func captureAngle() {
             heading = CGFloat(turntable.presentation.eulerAngles.y)
             turntable.removeAction(forKey: "coast")
@@ -477,28 +489,31 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         @objc private func resetAngle(_ action: UIAccessibilityCustomAction) -> Bool {
             captureAngle()
             rotate(to: 0)
+            zoom = 1
+            updateCameraFraming(charging: lastAppearance?.charging == true)
             return true
         }
 
-        private func setChargeAnimation(charging: Bool, motion: Bool) {
-            for (index, node) in rings.enumerated() {
-                node.removeAllActions()
-                node.opacity = 0
-                guard charging else { continue }
-                node.scale = SCNVector3(1.12 + Float(index) * 0.20, 1, 0.7 + Float(index) * 0.14)
-                if motion {
-                    let reset = SCNAction.run { node in
-                        node.scale = SCNVector3(1.0, 1, 0.62)
-                        node.opacity = 0.63
-                    }
-                    let spread = SCNAction.scale(by: 2.5, duration: 2.4)
-                    let fade = SCNAction.fadeOut(duration: 2.4)
-                    let wave = SCNAction.sequence([reset, .group([spread, fade])])
-                    node.runAction(.sequence([.wait(duration: Double(index) * 0.8), .repeatForever(wave)]))
-                } else {
-                    node.opacity = 0.38 - CGFloat(index) * 0.1
+        private func updateCameraFraming(charging: Bool) {
+            camera.camera?.fieldOfView = (charging ? 44 : 38) / zoom
+        }
+
+        private func applyCabin(_ cabin: HighlandCabin, motion: Bool) {
+            SCNTransaction.begin()
+            SCNTransaction.disableActions = !motion
+            SCNTransaction.animationDuration = motion ? 0.28 : 0
+            SCNTransaction.animationTimingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
+            for (panel, node) in mesh?.panels ?? [:] {
+                let isOpen = cabin.openPanels.contains(panel)
+                if !motion || isOpen != lastCabin.openPanels.contains(panel) {
+                    node.eulerAngles = isOpen ? panel.openRotation : SCNVector3Zero
                 }
             }
+            mesh?.screen?.emission.intensity = cabin.screenOn ? 2.2 : 0
+            let doorsOpen = cabin.openPanels.contains { $0 != .frunk && $0 != .trunk }
+            cabinLight.intensity = doorsOpen ? 76 : (cabin.screenOn ? 24 : 0)
+            SCNTransaction.commit()
+            lastCabin = cabin
         }
 
         private static func contactShadow() -> UIImage {
