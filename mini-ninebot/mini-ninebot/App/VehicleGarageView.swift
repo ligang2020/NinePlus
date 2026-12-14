@@ -204,22 +204,7 @@ struct VehicleGarageView: View {
 
     var body: some View {
         TimelineView(.everyMinute) { timeline in
-            let isDay = lighting.isDay(at: timeline.date, weather: liveWeather, colorScheme: colorScheme)
-            VStack(spacing: 0) {
-                header(isDay: isDay).padding(.horizontal, 18).padding(.top, 18)
-                    .zIndex(1)
-                GarageCarStage(appearance: appearance, liveWeather: liveWeather, isDay: isDay,
-                               isDriving: isDriving, speed: state.currentSpeedKmh, isCharging: isCharging,
-                               entranceID: entranceID, cabin: isDriving ? HighlandCabin() : cabin,
-                               onPanelTap: !chargingPage && !isDriving ? togglePanel : nil)
-                    .frame(height: chargingPage ? 265 : 298)
-                footer(isDay: isDay).padding(.horizontal, 18).padding(.bottom, 17)
-                if !chargingPage && showsCabinControls && !isDriving {
-                    cabinControls(isDay: isDay).padding(.horizontal, 18).padding(.bottom, 16)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .background { GarageStageBackdrop(appearance: appearance, liveWeather: liveWeather, isDay: isDay) }
+            garageCard(at: timeline.date)
         }
         .clipShape(.rect(cornerRadius: 30))
         .overlay {
@@ -244,6 +229,50 @@ struct VehicleGarageView: View {
             }
             .presentationDragIndicator(.hidden)
         }
+    }
+
+    private func garageCard(at date: Date) -> some View {
+        let isDay = lighting.isDay(at: date, weather: liveWeather, colorScheme: colorScheme)
+        let stage = carStage(isDay: isDay)
+        let backdrop = GarageStageBackdrop(appearance: appearance, liveWeather: liveWeather, isDay: isDay)
+
+        return VStack(spacing: 0) {
+            header(isDay: isDay)
+                .padding(.horizontal, 18)
+                .padding(.top, 18)
+                .zIndex(1)
+            stage.frame(height: chargingPage ? 265 : 298)
+            footer(isDay: isDay)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 17)
+            if !chargingPage && showsCabinControls && !isDriving {
+                cabinControls(isDay: isDay)
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 16)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .background { backdrop }
+    }
+
+    private func carStage(isDay: Bool) -> GarageCarStage {
+        let onPanelTap: ((HighlandPanel) -> Void)?
+        if chargingPage || isDriving {
+            onPanelTap = nil
+        } else {
+            onPanelTap = { panel in togglePanel(panel) }
+        }
+        return GarageCarStage(
+            appearance: appearance,
+            liveWeather: liveWeather,
+            isDay: isDay,
+            isDriving: isDriving,
+            speed: state.currentSpeedKmh,
+            isCharging: isCharging,
+            entranceID: entranceID,
+            cabin: isDriving ? HighlandCabin() : cabin,
+            onPanelTap: onPanelTap
+        )
     }
 
     private func header(isDay: Bool) -> some View {
