@@ -21,6 +21,7 @@ on:
           - macos-15
           - macos-15-intel
           - macos-26
+          - macos-26-intel
   push:
     branches: [main, master]
     tags: ['v*']
