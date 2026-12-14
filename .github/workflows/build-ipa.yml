@@ -9,9 +9,8 @@ on:
         default: true
         type: boolean
       release_tag:
-        description: "Release tag (must match the app version; default: v60)"
+        description: "Release tag. Leave blank to use the app version and build."
         required: false
-        default: v60
         type: string
       runner:
         description: GitHub-hosted macOS build runner
@@ -58,6 +57,9 @@ jobs:
           test -n "$BUILD"
 
           TAG_NAME="v${VERSION}"
+          if [[ "$BUILD" != "$VERSION" ]]; then
+            TAG_NAME="${TAG_NAME}-build${BUILD}"
+          fi
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             test "$GITHUB_REF_NAME" = "$TAG_NAME"
           fi

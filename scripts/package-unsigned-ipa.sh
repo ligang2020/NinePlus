@@ -71,7 +71,12 @@ test -f "$APP_PATH/Assets.car"
 plutil -lint "$APP_PATH/Info.plist" >&2
 
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Info.plist")"
-IPA_BASENAME="NinePlus-LiveRide-v${VERSION}-unsigned.ipa"
+BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_PATH/Info.plist")"
+TAG_NAME="v${VERSION}"
+if [[ "$BUILD" != "$VERSION" ]]; then
+  TAG_NAME="${TAG_NAME}-build${BUILD}"
+fi
+IPA_BASENAME="NinePlus-LiveRide-${TAG_NAME}-unsigned.ipa"
 IPA_PATH="$OUTPUT_DIR/$IPA_BASENAME"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/nineplus-ipa.XXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
@@ -80,8 +85,9 @@ mkdir -p "$WORK_DIR/Payload"
 ditto "$APP_PATH" "$WORK_DIR/Payload/${SCHEME}.app"
 (
   cd "$WORK_DIR"
-  /usr/bin/zip -qry "$IPA_PATH" Payload
+  /usr/bin/zip -qry "$WORK_DIR/$IPA_BASENAME" Payload
 )
+mv -f "$WORK_DIR/$IPA_BASENAME" "$IPA_PATH"
 (
   cd "$OUTPUT_DIR"
   shasum -a 256 "$(basename "$IPA_PATH")" > "$(basename "$IPA_PATH").sha256"

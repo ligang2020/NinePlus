@@ -6243,14 +6243,20 @@ private struct RideListSection: View {
     }
 }
 
+@MainActor
 private struct RideRecordRow: View {
-    @ObservedObject var model: NinebotViewModel
+    var model: NinebotViewModel
     var vehicleSN: String?
     var record: NinebotRideRecord
     var localRecord: NinebotRecordedRide?
     var batteryCapacityWh: Double?
 
-    @State private var track: [CGPoint] = []
+    @State private var track: RideRoutePreview?
+    private static let routeCache: NSCache<NSString, RideRoutePreview> = {
+        let cache = NSCache<NSString, RideRoutePreview>()
+        cache.countLimit = 180
+        return cache
+    }()
     @State private var loading = false
 
     var body: some View {
@@ -6273,7 +6279,7 @@ private struct RideRecordRow: View {
             .foregroundStyle(Color.teslaPrimaryText)
             .accessibilityLabel("里程 \(formatNumber(record.mileage, unit: " 公里", maximumFractionDigits: 2))")
 
-            if track.isEmpty {
+            if track == nil {
                 Label(loading ? "正在加载路线" : "暂无骑行路线", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(Color.teslaSecondaryText)
@@ -6294,8 +6300,8 @@ private struct RideRecordRow: View {
         .background {
             ZStack {
                 Color.teslaCardBackground
-                if !track.isEmpty {
-                    RideRouteArtwork(points: track)
+                if let track {
+                    RideRouteArtwork(preview: track)
                     LinearGradient(stops: [
                         .init(color: Color.teslaCardBackground, location: 0),
                         .init(color: Color.teslaCardBackground.opacity(0.86), location: 0.35),
@@ -6319,33 +6325,53 @@ private struct RideRecordRow: View {
 
     private var trackTaskID: String {
         let localVersion = localRecord.map { "\($0.id)|\($0.points.count)" } ?? ""
-        return "\(vehicleSN ?? "")|\(record.id)|\(localVersion)"
+        let endTime = record.endedAt?.timeIntervalSinceReferenceDate ?? 0
+        return "\(vehicleSN ?? "")|\(record.id)|\(endTime)|\(localVersion)"
     }
 
     private func loadTrack() async {
-        track = RideRouteArtwork.project(localRecord?.points.map {
-            CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
-        } ?? [])
-        guard track.isEmpty else { return }
-
-        if let raw = record.raw, let vehicleSN {
-            let embedded = NinebotRideDetail(vehicleSN: vehicleSN, rideID: record.id,
-                                             fetchedAt: .distantPast, raw: .object(raw), parsedRecord: nil)
-            track = RideRouteArtwork.project(embedded.interfaceTrackCoordinates)
-            guard track.isEmpty else { return }
-        }
-        if let cachedDetail {
-            track = RideRouteArtwork.project(cachedDetail.interfaceTrackCoordinates)
+        let cacheKey = trackTaskID as NSString
+        if let cached = Self.routeCache.object(forKey: cacheKey) {
+            loading = false
+            track = cached
             return
         }
-        guard let vehicleSN, !record.id.isEmpty else { return }
+        track = nil
         loading = true
-        defer { loading = false }
-        // Avoid fetching details for rows that pass by during a quick flick.
-        do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-        await model.refreshRideDetail(vehicleSN: vehicleSN, rideID: record.id, quiet: true)
+        defer { if !Task.isCancelled { loading = false } }
+
+        let localRecord = localRecord
+        let embeddedDetail = record.raw.flatMap { raw in
+            vehicleSN.map { NinebotRideDetail(vehicleSN: $0, rideID: record.id,
+                                             fetchedAt: .distantPast, raw: .object(raw), parsedRecord: nil) }
+        }
+        let existingDetail = cachedDetail
+        var preview = await Self.prepare {
+            if let localRecord, let preview = RideRoutePreview(track: localRecord.points.map({
+                CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
+            })) { return preview }
+            if let embeddedDetail,
+               let preview = RideRoutePreview(track: embeddedDetail.interfaceTrackCoordinates) { return preview }
+            return existingDetail.flatMap { RideRoutePreview(track: $0.interfaceTrackCoordinates) }
+        }
         guard !Task.isCancelled else { return }
-        track = RideRouteArtwork.project(cachedDetail?.interfaceTrackCoordinates ?? [])
+        if preview == nil, existingDetail == nil, let vehicleSN, !record.id.isEmpty {
+            // Avoid network requests for cards passed during a fast scroll.
+            do { try await Task.sleep(for: .milliseconds(240)) } catch { return }
+            await model.refreshRideDetail(vehicleSN: vehicleSN, rideID: record.id, quiet: true)
+            guard !Task.isCancelled else { return }
+            if let detail = cachedDetail {
+                preview = await Self.prepare { RideRoutePreview(track: detail.interfaceTrackCoordinates) }
+            }
+        }
+        guard !Task.isCancelled else { return }
+        if let preview { Self.routeCache.setObject(preview, forKey: cacheKey) }
+        track = preview
+    }
+
+    private static func prepare(_ body: @escaping @Sendable () -> RideRoutePreview?) async -> RideRoutePreview? {
+        let task = Task.detached(priority: .utility) { Task.isCancelled ? nil : body() }
+        return await withTaskCancellationHandler(operation: { await task.value }, onCancel: { task.cancel() })
     }
 
     private var timeLabel: String {
@@ -6382,12 +6408,11 @@ private struct RideRecordRow: View {
 }
 
 private struct RideRouteArtwork: View {
-    var points: [CGPoint]
+    let preview: RideRoutePreview
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        Canvas { context, size in
-            guard let first = points.first, let last = points.last else { return }
+        Canvas(rendersAsynchronously: true) { context, size in
             let routeTint = colorScheme == .dark
                 ? Color(red: 0.36, green: 0.90, blue: 0.86)
                 : Color(red: 0.04, green: 0.50, blue: 0.55)
@@ -6402,19 +6427,15 @@ private struct RideRouteArtwork: View {
                 grid.addLine(to: CGPoint(x: size.width, y: y))
             }
             context.stroke(grid, with: .color(routeTint.opacity(0.10)), lineWidth: 0.5)
-            let extentX = max(points.map(\.x).max() ?? 1, 0.0001)
-            let extentY = max(points.map(\.y).max() ?? 1, 0.0001)
-            let scale = min(area.width / extentX, area.height / extentY)
-            func place(_ point: CGPoint) -> CGPoint {
-                CGPoint(x: area.midX + (point.x - extentX / 2) * scale,
-                        y: area.midY + (point.y - extentY / 2) * scale)
-            }
-            var route = Path()
-            route.addLines(points.map(place))
+            let scale = min(area.width / preview.width, area.height / preview.height)
+            let transform = CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
+                                              tx: area.midX - preview.width * scale / 2,
+                                              ty: area.midY - preview.height * scale / 2)
+            let route = preview.path.applying(transform)
             context.stroke(route, with: .color(routeTint.opacity(0.18)), style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
             context.stroke(route, with: .color(routeTint), style: StrokeStyle(lineWidth: 2.3, lineCap: .round, lineJoin: .round))
-            for endpoint in [first, last] {
-                let center = place(endpoint)
+            for endpoint in [preview.start, preview.end] {
+                let center = endpoint.applying(transform)
                 let pin = Path(ellipseIn: CGRect(x: center.x - 3.5, y: center.y - 3.5, width: 7, height: 7))
                 context.fill(pin, with: .color(Color.teslaCardBackground))
                 context.stroke(pin, with: .color(routeTint), lineWidth: 1.8)
@@ -6422,9 +6443,18 @@ private struct RideRouteArtwork: View {
         }
     }
 
-    static func project(_ track: [CLLocationCoordinate2D]) -> [CGPoint] {
+}
+
+private final class RideRoutePreview: Sendable {
+    let path: Path
+    let start: CGPoint
+    let end: CGPoint
+    let width: CGFloat
+    let height: CGFloat
+
+    init?(track: [CLLocationCoordinate2D]) {
         let valid = track.filter { CLLocationCoordinate2DIsValid($0) && ($0.latitude != 0 || $0.longitude != 0) }
-        guard let first = valid.first, valid.count > 1 else { return [] }
+        guard let first = valid.first, valid.count > 1 else { return nil }
         let latitudeScale = max(0.001, cos(first.latitude * .pi / 180))
         // Preserve both endpoints and bound the cost of drawing dense recordings.
         let count = min(valid.count, 240)
@@ -6435,9 +6465,19 @@ private struct RideRouteArtwork: View {
         }
         let minX = projected.map(\.x).min() ?? 0
         let minY = projected.map(\.y).min() ?? 0
-        let span = max((projected.map(\.x).max() ?? 0) - minX, (projected.map(\.y).max() ?? 0) - minY)
-        guard span > 0.000001 else { return [] }
-        return projected.map { CGPoint(x: ($0.x - minX) / span, y: ($0.y - minY) / span) }
+        let extentX = (projected.map(\.x).max() ?? 0) - minX
+        let extentY = (projected.map(\.y).max() ?? 0) - minY
+        let span = max(extentX, extentY)
+        guard span > 0.000001 else { return nil }
+        let points = projected.map { CGPoint(x: ($0.x - minX) / span, y: ($0.y - minY) / span) }
+        guard let start = points.first, let end = points.last else { return nil }
+        var route = Path()
+        route.addLines(points)
+        path = route
+        self.start = start
+        self.end = end
+        width = max(extentX / span, 0.0001)
+        height = max(extentY / span, 0.0001)
     }
 }
 
@@ -7883,7 +7923,7 @@ private struct EmptyDashboardView: View {
     }
 }
 
-private struct VehicleImage: View {
+struct VehicleImage: View {
     var urlString: String?
     var sn: String?
     var size: CGFloat
@@ -7921,6 +7961,7 @@ private struct VehicleImage: View {
         }
         .frame(width: size, height: size)
         .task(id: sn) {
+            cachedImage = nil
             guard let sn, !sn.isEmpty else { return }
             guard let data = NinebotSharedStore().loadVehicleImageData(sn: sn),
                   let image = UIImage(data: data) else { return }

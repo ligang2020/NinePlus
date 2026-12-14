@@ -360,15 +360,27 @@ private struct EliteHomeHeader: View {
             .accessibilityLabel("刷新车辆状态")
 
             Button(action: onVehiclePicker) {
-                VStack(spacing: 1) {
-                    Text(snapshot?.vehicle.name ?? "NinePlus")
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color.elitePrimaryText)
-                        .lineLimit(1)
-                    Text(isRefreshing ? "正在同步车辆数据" : (snapshot == nil ? "等待连接车辆" : "车辆总览"))
-                        .font(.system(size: 11, weight: .medium))
+                HStack(spacing: 8) {
+                    if let vehicle = snapshot?.vehicle {
+                        VehicleImage(urlString: vehicle.imageURLString, sn: vehicle.sn, size: 42, showsBackground: false)
+                            .id(vehicle.sn)
+                            .background(Color.eliteSurfaceHigh, in: .rect(cornerRadius: 10))
+                            .accessibilityHidden(true)
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(snapshot?.vehicle.name ?? "NinePlus")
+                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                            .foregroundStyle(Color.elitePrimaryText)
+                            .lineLimit(1)
+                        Text(isRefreshing ? "正在同步车辆数据" : (snapshot == nil ? "等待连接车辆" : "车辆总览"))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.eliteSecondaryText)
+                            .lineLimit(1)
+                    }
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(Color.eliteSecondaryText)
-                        .lineLimit(1)
+                        .accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -478,7 +490,7 @@ private struct EliteControlButton: View {
                     } else if isTailgate {
                         EliteTailgateIcon()
                             .stroke(Color.eliteSecondaryText, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
-                            .frame(width: 24, height: 22)
+                            .frame(width: 32, height: 25)
                     } else {
                         Image(systemName: systemImage)
                             .font(.system(size: 20, weight: .medium))
@@ -502,16 +514,21 @@ private struct EliteTailgateIcon: Shape {
             CGPoint(x: x * rect.width, y: y * rect.height)
         }
         var path = Path()
+        // A side profile with a raised hatch and a visible gap above the cargo opening.
         path.move(to: point(0.11, 0.76))
-        path.addLines([point(0.11, 0.59), point(0.27, 0.54), point(0.44, 0.37),
-                       point(0.67, 0.37), point(0.72, 0.61), point(0.90, 0.61), point(0.90, 0.76)])
-        path.move(to: point(0.67, 0.37))
-        path.addLines([point(0.84, 0.13), point(0.95, 0.18)])
-        path.move(to: point(0.41, 0.76))
-        path.addLine(to: point(0.62, 0.76))
-        for x in [0.30, 0.73] {
+        path.addLines([point(0.11, 0.58), point(0.24, 0.55), point(0.40, 0.38),
+                       point(0.64, 0.38), point(0.73, 0.55), point(0.91, 0.55), point(0.91, 0.75)])
+        path.move(to: point(0.64, 0.38))
+        path.addLines([point(0.72, 0.21), point(0.88, 0.12), point(0.94, 0.15)])
+        path.move(to: point(0.85, 0.24))
+        path.addQuadCurve(to: point(0.83, 0.42), control: point(0.88, 0.34))
+        path.move(to: point(0.79, 0.34))
+        path.addLines([point(0.85, 0.24), point(0.92, 0.31)])
+        path.move(to: point(0.39, 0.76))
+        path.addLine(to: point(0.64, 0.76))
+        for x in [0.29, 0.74] {
             let center = point(x, 0.76)
-            path.addEllipse(in: CGRect(x: center.x - 2.4, y: center.y - 2.4, width: 4.8, height: 4.8))
+            path.addEllipse(in: CGRect(x: center.x - 2.6, y: center.y - 2.6, width: 5.2, height: 5.2))
         }
         return path
     }
@@ -808,11 +825,11 @@ private struct EliteVehiclePicker: View {
                         dismiss()
                     } label: {
                         HStack(spacing: 13) {
-                            Image(systemName: "car.side.fill")
-                                .font(.title2)
-                                .foregroundStyle(Color.elitePrimaryLight)
-                                .frame(width: 60, height: 44)
+                            VehicleImage(urlString: vehicle.vehicle.imageURLString, sn: vehicle.vehicle.sn,
+                                         size: 48, showsBackground: false)
+                                .frame(width: 60, height: 48)
                                 .background(Color.eliteSurfaceHigh, in: .rect(cornerRadius: 10))
+                                .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(vehicle.vehicle.name)
                                     .font(.headline)

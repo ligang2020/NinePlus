@@ -355,7 +355,7 @@ struct NinebotVehicleEvent: Codable, Equatable, Identifiable {
     }
 }
 
-struct NinebotRideRecord: Codable, Equatable, Identifiable {
+struct NinebotRideRecord: Codable, Equatable, Identifiable, Sendable {
     var id: String
     var startedAt: Date?
     var endedAt: Date?
@@ -393,7 +393,7 @@ struct NinebotTravelPage: Equatable {
     var upstreamComplete: Bool = false
 }
 
-struct NinebotRideDetail: Codable, Equatable, Identifiable {
+struct NinebotRideDetail: Codable, Equatable, Identifiable, Sendable {
     var vehicleSN: String
     var rideID: String
     var fetchedAt: Date
@@ -409,7 +409,7 @@ struct NinebotRideDetail: Codable, Equatable, Identifiable {
     }
 }
 
-struct NinebotInterfaceTrackPoint: Equatable, Identifiable {
+struct NinebotInterfaceTrackPoint: Equatable, Identifiable, Sendable {
     var id: String
     var latitude: Double
     var longitude: Double
@@ -1004,7 +1004,7 @@ struct NinebotDailyMileageRecord: Codable, Equatable, Identifiable {
     var mileage: Double
 }
 
-struct NinebotRideTrackPoint: Codable, Equatable, Identifiable {
+struct NinebotRideTrackPoint: Codable, Equatable, Identifiable, Sendable {
     var id: String
     var date: Date
     var latitude: Double
@@ -1032,7 +1032,7 @@ struct NinebotRideTrackPoint: Codable, Equatable, Identifiable {
     }
 }
 
-struct NinebotRecordedRide: Codable, Equatable, Identifiable {
+struct NinebotRecordedRide: Codable, Equatable, Identifiable, Sendable {
     var id: String
     var vehicleSN: String?
     var associatedRideID: String?
@@ -2172,7 +2172,7 @@ struct NinebotDashboard: Codable, Equatable {
     )
 }
 
-enum JSONValue: Codable, Equatable {
+enum JSONValue: Codable, Equatable, Sendable {
     case object([String: JSONValue])
     case array([JSONValue])
     case string(String)

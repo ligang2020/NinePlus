@@ -55,7 +55,10 @@ struct TeslaModel3SceneView: UIViewRepresentable {
     var paintHex: Int = GaragePaint.defaultHex
 
     var paintFinish: GaragePaintFinish = .glossy
+    var livery: GarageLivery = .plain
+    var caliper: GarageCaliper = .original
     var cabin = HighlandCabin()
+    var onPanelTap: ((HighlandPanel) -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -70,15 +73,15 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         context.coordinator.installInteractions(on: view)
         view.scene = context.coordinator.scene
         view.pointOfView = context.coordinator.camera
-        updateUIView(view, context: context)
         return view
     }
 
     func updateUIView(_ view: SCNView, context: Context) {
+        context.coordinator.onPanelTap = onPanelTap
         context.coordinator.update(
             view, driving: isDriving, speed: speed, charging: isCharging, weather: weather,
             isDay: isDay, motion: !reduceMotion && scenePhase == .active, entranceID: entranceID,
-            backdrop: backdrop, paintHex: paintHex, paintFinish: paintFinish, cabin: cabin
+            backdrop: backdrop, paintHex: paintHex, paintFinish: paintFinish, livery: livery, caliper: caliper, cabin: cabin
         )
     }
 
@@ -100,6 +103,10 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         private var lastPaint: PaintAppearance?
         private let key = SCNLight()
         private let fill = SCNLight()
+        private let caliperMaterial = SCNMaterial()
+        private var lastCaliper: GarageCaliper?
+        private var hotspots: [HighlandPanel: SCNNode] = [:]
+        var onPanelTap: ((HighlandPanel) -> Void)?
         private let chargingStation = HighlandChargingStation()
         private let drivingEffects = HighlandDrivingEffects()
         private let cabinLight = SCNLight()
@@ -114,6 +121,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             let finish: GaragePaintFinish
             let weather: TeslaWeather?
             let isDay: Bool
+            let livery: GarageLivery
         }
 
         private struct Appearance: Equatable {
@@ -127,12 +135,14 @@ struct TeslaModel3SceneView: UIViewRepresentable {
 
         override init() {
             super.init()
-            scene.lightingEnvironment.contents = Self.studioEnvironment(tint: GarageBackdrop.studio.reflectionTint, isDay: false)
-            scene.lightingEnvironment.intensity = 0.36
             scene.background.contents = UIColor.clear
             scene.rootNode.addChildNode(rig)
             rig.addChildNode(turntable)
-            if let mesh { turntable.addChildNode(mesh.car) }
+            if let mesh {
+                turntable.addChildNode(mesh.car)
+                installHotspots(on: mesh)
+                installCalipers(on: mesh)
+            }
             turntable.addChildNode(drivingEffects.node)
             turntable.addChildNode(chargingStation.node)
             cabinLight.type = .omni
@@ -246,38 +256,49 @@ struct TeslaModel3SceneView: UIViewRepresentable {
 
         func update(_ view: SCNView, driving: Bool, speed: Double?, charging: Bool,
                     weather: TeslaWeather?, isDay: Bool, motion: Bool, entranceID: String?,
-                    backdrop: GarageBackdrop, paintHex: Int, paintFinish: GaragePaintFinish, cabin: HighlandCabin) {
+                    backdrop: GarageBackdrop, paintHex: Int, paintFinish: GaragePaintFinish,
+                    livery: GarageLivery, caliper: GarageCaliper, cabin: HighlandCabin) {
             allowsMomentum = motion
             let charging = charging && !driving
+            let showHotspots = onPanelTap != nil && !driving
+            for dot in hotspots.values where dot.isHidden == showHotspots { dot.isHidden = !showHotspots }
+            if lastCaliper != caliper {
+                lastCaliper = caliper
+                caliperMaterial.diffuse.contents = caliper.color
+            }
             let cabin = driving ? HighlandCabin() : cabin
             if cabin != lastCabin { applyCabin(cabin, motion: motion) }
-            let paint = PaintAppearance(hex: paintHex, finish: paintFinish, weather: weather, isDay: isDay)
+            let paint = PaintAppearance(hex: paintHex, finish: paintFinish, weather: weather, isDay: isDay, livery: livery)
             if paint != lastPaint {
-                lastPaint = paint
                 applyPaint(paint)
+                lastPaint = paint
             }
             let appearance = Appearance(driving: driving, charging: charging, weather: weather, isDay: isDay, motion: motion, backdrop: backdrop)
             if lastAppearance != appearance {
                 let previous = lastAppearance
                 lastAppearance = appearance
+                SCNTransaction.begin()
+                SCNTransaction.disableActions = true
                 let wet = weather?.isWet == true
                 let snowy = weather == .snow || weather == .blizzard
-                floor.diffuse.contents = snowy ? Self.snowTexture : Self.asphaltTexture
-                floor.diffuse.intensity = snowy ? 0.62 : wet ? 0.30 : 0.40
+                floor.diffuse.contents = snowy ? Self.snowTexture : (driving || wet ? Self.asphaltTexture : backdrop.reflectionTint)
+                floor.diffuse.intensity = snowy ? (isDay ? 0.78 : 0.39) : isDay ? 0.81 : 0.14
+                floor.transparency = snowy || driving ? 0.87 : 0.43
                 floor.roughness.contents = wet ? 0.41 : 0.94
                 let overcast = snowy || wet || weather == .cloudy
-                key.intensity = isDay ? (overcast ? 580 : 735) : 465
-                key.color = UIColor(red: 1, green: 0.99, blue: 0.96, alpha: 1)
-                fill.intensity = isDay ? 290 : 215
-                scene.lightingEnvironment.intensity = isDay ? 0.42 : 0.30
+                key.intensity = isDay ? (overcast ? 610 : 780) : 400
+                key.color = isDay ? UIColor(red: 1, green: 0.99, blue: 0.96, alpha: 1) : UIColor(red: 0.80, green: 0.87, blue: 1, alpha: 1)
+                fill.color = isDay ? UIColor(white: 0.95, alpha: 1) : backdrop.reflectionTint
+                fill.intensity = isDay ? 315 : 195
+                scene.lightingEnvironment.intensity = isDay ? 0.53 : 0.27
                 contact.opacity = 0.93
                 if previous?.backdrop != backdrop || previous?.isDay != isDay {
-                    scene.lightingEnvironment.contents = Self.studioEnvironment(tint: backdrop.reflectionTint, isDay: isDay)
+                    scene.lightingEnvironment.contents = Self.environment(for: backdrop, daylight: isDay)
                 }
-                // The parked car in the reference uses dark lenses. Lamps illuminate while riding.
-                let headlightEmission = driving ? 1.15 : 0.0
-                mesh?.lamps.forEach { $0.emission.intensity = headlightEmission }
-                spotlights.forEach { $0.intensity = driving ? 720 : 0 }
+                mesh?.lamps.forEach { $0.emission.intensity = driving ? (isDay ? 1.1 : 1.8) : 0 }
+                mesh?.tailLamps.forEach { $0.emission.intensity = driving || charging ? (isDay ? 1.4 : 2.1) : 0 }
+                spotlights.forEach { $0.intensity = driving ? (isDay ? 300 : 880) : 0 }
+                SCNTransaction.commit()
                 chargingStation.setActive(charging, motion: motion)
                 updateCameraFraming(charging: charging)
                 if charging {
@@ -324,7 +345,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             // Quantizing updates prevents jitter when the GPS speed fluctuates.
             let kmh = speed.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } ?? 15
             let roundedSpeed = (min(kmh, 120) / 2).rounded() * 2
-            let metersPerSecond = driving && motion ? roundedSpeed / 3.6 : 0
+            let metersPerSecond = driving && motion ? max(roundedSpeed, 2) / 3.6 : 0
             let duration = metersPerSecond > 0 ? 2.0 * Double.pi * 0.345 / metersPerSecond : nil
             if spinDuration != duration {
                 spinDuration = duration
@@ -346,6 +367,10 @@ struct TeslaModel3SceneView: UIViewRepresentable {
 
         private func applyPaint(_ paint: PaintAppearance) {
             let wet = paint.weather?.isWet == true
+            if paint.hex != lastPaint?.hex || paint.livery != lastPaint?.livery {
+                let color = paint.livery.texture(paint: paint.hex)
+                mesh?.paint.forEach { $0.diffuse.contents = color }
+            }
             let snowCoverage: Float = paint.weather == .blizzard ? 0.88 : paint.weather == .snow ? 0.52 : 0
             let roughness: Double
             let coat: Double
@@ -357,7 +382,6 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             SCNTransaction.begin()
             SCNTransaction.disableActions = true
             for material in mesh?.paint ?? [] {
-                material.diffuse.contents = GaragePaint.color(paint.hex)
                 material.diffuse.intensity = paint.isDay ? 0.76 : 0.65
                 material.roughness.contents = wet ? max(roughness - 0.10, 0.22) : roughness
                 material.clearCoat.contents = wet ? max(0.55, coat) : coat
@@ -409,6 +433,75 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         _surface.clearCoat *= 1.0f - deposit;
         """
 
+        private func installCalipers(on mesh: HighlandMesh) {
+            caliperMaterial.lightingModel = .physicallyBased
+            caliperMaterial.roughness.contents = 0.30
+            caliperMaterial.metalness.contents = 0.24
+            caliperMaterial.clearCoat.contents = 0.5
+            let shape = SCNBox(width: 0.105, height: 0.153, length: 0.061, chamferRadius: 0.025)
+            shape.firstMaterial = caliperMaterial
+            for wheel in mesh.wheels {
+                let side: Float = wheel.position.z < 0 ? -1 : 1
+                let caliper = SCNNode(geometry: shape)
+                caliper.position = SCNVector3(wheel.position.x - 0.177, wheel.position.y + 0.075,
+                                              wheel.position.z + side * 0.076)
+                caliper.eulerAngles.z = 0.36
+                // Brake calipers stay attached to the chassis while rotors turn with the hubs.
+                mesh.car.addChildNode(caliper)
+            }
+        }
+
+        private func installHotspots(on mesh: HighlandMesh) {
+            let positions: [HighlandPanel: SCNVector3] = [
+                .frontLeft: SCNVector3(0.29, 0.79, -0.94), .frontRight: SCNVector3(0.29, 0.79, 0.94),
+                .rearLeft: SCNVector3(-0.73, 0.81, -0.89), .rearRight: SCNVector3(-0.73, 0.81, 0.89),
+                .frunk: SCNVector3(1.68, 0.86, 0.05), .trunk: SCNVector3(-2.16, 0.93, 0.02),
+            ]
+            let border = SCNMaterial()
+            border.lightingModel = .constant
+            border.diffuse.contents = UIColor(red: 0.07, green: 0.23, blue: 0.16, alpha: 1)
+            let core = SCNMaterial()
+            core.lightingModel = .constant
+            core.diffuse.contents = UIColor(red: 0.42, green: 1, blue: 0.66, alpha: 1)
+            for (panel, position) in positions {
+                guard let hinge = mesh.panels[panel] else { continue }
+                let bubble = SCNSphere(radius: 0.065)
+                bubble.segmentCount = 12
+                bubble.firstMaterial = border
+                let dot = SCNNode(geometry: bubble)
+                dot.position = SCNVector3(position.x - hinge.position.x,
+                                          position.y - hinge.position.y,
+                                          position.z - hinge.position.z)
+                let point = SCNSphere(radius: 0.059)
+                point.segmentCount = 12
+                point.firstMaterial = core
+                let pointNode = SCNNode(geometry: point)
+                // The outer ring anchors the mark visually against both bright and dark paint.
+                pointNode.position.y = 0.017
+                dot.addChildNode(pointNode)
+                dot.isHidden = true
+                dot.castsShadow = false
+                pointNode.castsShadow = false
+                hinge.addChildNode(dot)
+                hotspots[panel] = dot
+            }
+        }
+
+        @objc private func tapPanel(_ tap: UITapGestureRecognizer) {
+            guard let view = tap.view as? SCNView, let mesh, let onPanelTap else { return }
+            let options: [SCNHitTestOption: Any] = [.rootNode: mesh.car,
+                                                    .searchMode: SCNHitTestSearchMode.closest.rawValue,
+                                                    .ignoreHiddenNodes: true]
+            var node = view.hitTest(tap.location(in: view), options: options).first?.node
+            while let current = node {
+                if let name = current.name, let panel = HighlandPanel(rawValue: name) {
+                    onPanelTap(panel)
+                    return
+                }
+                node = current.parent
+            }
+        }
+
         func installInteractions(on view: SCNView) {
             let pan = UIPanGestureRecognizer(target: self, action: #selector(dragCar(_:)))
             pan.maximumNumberOfTouches = 1
@@ -416,6 +509,10 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             view.addGestureRecognizer(pan)
             let pinch = UIPinchGestureRecognizer(target: self, action: #selector(zoomCar(_:)))
             view.addGestureRecognizer(pinch)
+            let tap = UITapGestureRecognizer(target: self, action: #selector(tapPanel(_:)))
+            tap.require(toFail: pan)
+            tap.require(toFail: pinch)
+            view.addGestureRecognizer(tap)
             view.isAccessibilityElement = true
             view.accessibilityLabel = "Tesla Model 3 三维车模"
             view.accessibilityCustomActions = [
@@ -531,18 +628,31 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             }
         }
 
+        private static let environmentCache = NSCache<NSString, UIImage>()
+
+        private static func environment(for backdrop: GarageBackdrop, daylight: Bool) -> UIImage {
+            let key = "\(backdrop.rawValue):\(daylight)" as NSString
+            if let image = environmentCache.object(forKey: key) { return image }
+            environmentCache.countLimit = 8
+            let image = studioEnvironment(tint: backdrop.reflectionTint, isDay: daylight)
+            environmentCache.setObject(image, forKey: key)
+            return image
+        }
+
         private static func studioEnvironment(tint: UIColor, isDay: Bool) -> UIImage {
             let size = CGSize(width: 512, height: 256)
-            return UIGraphicsImageRenderer(size: size).image { renderer in
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
                 let context = renderer.cgContext
                 let space = CGColorSpaceCreateDeviceRGB()
-                let sky = UIColor(white: isDay ? 0.45 : 0.35, alpha: 1)
+                let sky = UIColor(white: isDay ? 0.56 : 0.22, alpha: 1)
                 let horizon = UIColor(white: isDay ? 0.31 : 0.23, alpha: 1)
                 let ground = UIColor(white: isDay ? 0.15 : 0.10, alpha: 1)
                 if let gradient = CGGradient(colorsSpace: space, colors: [sky.cgColor, horizon.cgColor, ground.cgColor] as CFArray, locations: [0, 0.50, 1]) {
                     context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
                 }
-                let key = UIColor(white: 0.80, alpha: 0.84)
+                let key = UIColor(white: isDay ? 0.89 : 0.67, alpha: 0.84)
                 if let softbox = CGGradient(colorsSpace: space, colors: [key.cgColor, UIColor.clear.cgColor] as CFArray, locations: [0.06, 1]) {
                     context.drawRadialGradient(softbox, startCenter: CGPoint(x: 140, y: 70), startRadius: 14, endCenter: CGPoint(x: 140, y: 70), endRadius: 115, options: [])
                 }

@@ -6,6 +6,7 @@ that asset, whose meshes are grouped by material rather than by moving part.
 """
 import hashlib
 import json
+import math
 import struct
 import sys
 from pathlib import Path
@@ -145,6 +146,8 @@ for mesh_id, mesh in enumerate(gltf['meshes']):
                 # Lettering follows the face of the lid. Keep bumper and trim fixed.
                 if welded[i] in range(12, 24):
                     part = 'trunk'
+            if mesh_id == 15 and part == 'trunk':
+                part = 'taillight'
             if mesh_id == 1:
                 part = 'screen'
             if mesh_id == 7 and welded[i] not in (0, 1, 2, 5):
@@ -162,6 +165,11 @@ for mesh_id, mesh in enumerate(gltf['meshes']):
                 x, y, z = normalized[index]
                 nx, ny, nz = normals[index]
                 u, v = texcoords[index] if texcoords else (0, 0)
+                if material == 9:
+                    # Map original body-space coordinates before subtracting hinge pivots.
+                    # The hood lies near v=0.5 and both flanks are mirrored about it.
+                    u = x / 4.8 + 0.5
+                    v = math.atan2(z, max(0.03, y - 0.25)) / math.pi * 0.48 + 0.5
                 vertices.extend(struct.pack('<8f', x - origin[0], y - origin[1], z - origin[2], nx, nz, -ny, u, v))
             faces = struct.pack(f'<{len(indices)}H', *(remap[i] for i in indices))
             manifest['mesh'].append({'part': part, 'material': material,
