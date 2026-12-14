@@ -5,6 +5,7 @@ import MapKit
 struct NinebotSettingsView: View {
     @ObservedObject var model: NinebotViewModel
     @Environment(\.openURL) private var openURL
+    @AppStorage("NinePlus.appearance") private var appearance: NinePlusAppearance = .system
 
     var body: some View {
         Group {
@@ -28,6 +29,18 @@ struct NinebotSettingsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
                 .ninePlusCard(cornerRadius: 28)
+
+                Picker(selection: $appearance) {
+                    ForEach(NinePlusAppearance.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                } label: {
+                    Label("界面外观", systemImage: "circle.lefthalf.filled")
+                }
+                .pickerStyle(.menu)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .ninePlusCard(cornerRadius: 24)
 
                 ServerConnectionCard(model: model)
                     .frame(maxWidth: .infinity, alignment: .leading)

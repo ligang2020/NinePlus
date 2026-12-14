@@ -50,7 +50,9 @@ struct TeslaModel3SceneView: UIViewRepresentable {
     var isCharging: Bool
     var weather: TeslaWeather?
     var isDay: Bool = true
-    var entranceID: Int? = nil
+    var entranceID: String? = nil
+    var backdrop: GarageBackdrop = .road
+    var paintHex: Int = 0xC7CFDA
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -62,7 +64,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         view.backgroundColor = .clear
         view.isOpaque = false
         view.antialiasingMode = .multisampling2X
-        view.isUserInteractionEnabled = false
+        context.coordinator.installInteractions(on: view)
         view.scene = context.coordinator.scene
         view.pointOfView = context.coordinator.camera
         updateUIView(view, context: context)
@@ -72,24 +74,29 @@ struct TeslaModel3SceneView: UIViewRepresentable {
     func updateUIView(_ view: SCNView, context: Context) {
         context.coordinator.update(
             view, driving: isDriving, speed: speed, charging: isCharging, weather: weather,
-            isDay: isDay, motion: !reduceMotion && scenePhase == .active, entranceID: entranceID
+            isDay: isDay, motion: !reduceMotion && scenePhase == .active, entranceID: entranceID,
+            backdrop: backdrop, paintHex: paintHex
         )
     }
 
     @MainActor
-    final class Coordinator {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         let scene = SCNScene()
         let camera = SCNNode()
         private let mesh = HighlandMesh()
         private let rig = SCNNode()
         private let target = SCNNode()
-        private let floor = SCNFloor()
+        private let turntable = SCNNode()
+        private let contact = SCNNode()
+        private var allowsMomentum = true
+        private var heading: CGFloat = 0
+        private var lastPaintHex: Int?
         private let key = SCNLight()
         private let fill = SCNLight()
         private let charge = SCNLight()
         private var spotlights = [SCNLight]()
         private var rings = [SCNNode]()
-        private var lastEntranceID: Int?
+        private var lastEntranceID: String?
         private var lastAppearance: Appearance?
         private var spinDuration: Double?
 
@@ -99,43 +106,46 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             let weather: TeslaWeather?
             let isDay: Bool
             let motion: Bool
+            let backdrop: GarageBackdrop
         }
 
-        init() {
-            scene.lightingEnvironment.contents = Self.studioEnvironment()
+        override init() {
+            super.init()
+            scene.lightingEnvironment.contents = Self.studioEnvironment(tint: GarageBackdrop.road.reflectionTint)
             scene.lightingEnvironment.intensity = 0.9
             scene.background.contents = UIColor.clear
             scene.rootNode.addChildNode(rig)
-            if let mesh { rig.addChildNode(mesh.car) }
+            rig.addChildNode(turntable)
+            if let mesh { turntable.addChildNode(mesh.car) }
 
             target.position = SCNVector3(0, 0.58, 0)
             scene.rootNode.addChildNode(target)
             camera.camera = SCNCamera()
-            camera.camera?.fieldOfView = 41
+            camera.camera?.fieldOfView = 42
             camera.camera?.projectionDirection = .horizontal
             camera.camera?.wantsHDR = true
             camera.camera?.bloomIntensity = 0.32
             camera.camera?.bloomThreshold = 0.9
-            camera.position = SCNVector3(4.65, 1.92, 5.8)
+            camera.position = SCNVector3(4.35, 1.72, 5.25)
             let lookAt = SCNLookAtConstraint(target: target)
             lookAt.isGimbalLockEnabled = true
             camera.constraints = [lookAt]
             scene.rootNode.addChildNode(camera)
 
-            let ground = SCNNode(geometry: floor)
-            floor.reflectivity = 0.18
-            floor.reflectionFalloffStart = 0.3
-            floor.reflectionFalloffEnd = 2.8
-            floor.reflectionResolutionScaleFactor = 0.5
-            floor.firstMaterial?.diffuse.contents = UIColor(red: 0.04, green: 0.055, blue: 0.075, alpha: 1)
-            ground.position.y = -0.012
-            scene.rootNode.addChildNode(ground)
+            let shadow = SCNPlane(width: 5.6, height: 2.9)
+            let shadowMaterial = SCNMaterial()
+            shadowMaterial.lightingModel = .constant
+            shadowMaterial.diffuse.contents = Self.contactShadow()
+            shadowMaterial.blendMode = .alpha
+            shadowMaterial.writesToDepthBuffer = false
+            shadow.materials = [shadowMaterial]
+            contact.geometry = shadow
+            contact.eulerAngles.x = -.pi / 2
+            contact.position.y = 0.006
+            contact.renderingOrder = -10
+            turntable.addChildNode(contact)
 
             key.type = .directional
-            key.castsShadow = true
-            key.shadowRadius = 5
-            key.shadowSampleCount = 8
-            key.shadowColor = UIColor.black.withAlphaComponent(0.6)
             let keyNode = SCNNode()
             keyNode.light = key
             keyNode.eulerAngles = SCNVector3(-0.95, 0.62, 0)
@@ -160,7 +170,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 node.light = light
                 node.position = SCNVector3(2.29, 0.62, z)
                 node.eulerAngles = SCNVector3(-0.17, -Float.pi / 2, 0)
-                rig.addChildNode(node)
+                turntable.addChildNode(node)
                 spotlights.append(light)
             }
 
@@ -188,42 +198,58 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         }
 
         func update(_ view: SCNView, driving: Bool, speed: Double?, charging: Bool,
-                    weather: TeslaWeather?, isDay: Bool, motion: Bool, entranceID: Int?) {
-            let appearance = Appearance(driving: driving, charging: charging, weather: weather, isDay: isDay, motion: motion)
+                    weather: TeslaWeather?, isDay: Bool, motion: Bool, entranceID: String?,
+                    backdrop: GarageBackdrop, paintHex: Int) {
+            allowsMomentum = motion
+            if paintHex != lastPaintHex {
+                lastPaintHex = paintHex
+                mesh?.paint.forEach { $0.diffuse.contents = GaragePaint.color(paintHex) }
+            }
+            let appearance = Appearance(driving: driving, charging: charging, weather: weather, isDay: isDay, motion: motion, backdrop: backdrop)
             if lastAppearance != appearance {
                 let previous = lastAppearance
                 lastAppearance = appearance
                 let clear = weather == .clear || weather == nil
                 key.intensity = isDay ? (clear ? 1020 : 720) : 380
-                key.color = clear && isDay ? UIColor(red: 1, green: 0.91, blue: 0.77, alpha: 1) : .white
+                key.color = clear && isDay ? backdrop.reflectionTint : UIColor(red: 0.82, green: 0.89, blue: 1, alpha: 1)
                 fill.intensity = isDay ? 460 : 580
-                floor.reflectivity = weather?.isWet == true ? 0.36 : 0.12
+                scene.lightingEnvironment.intensity = isDay ? (clear ? 0.92 : 0.74) : 0.60
+                contact.opacity = clear ? 0.92 : 0.67
+                if previous?.backdrop != backdrop || previous?.isDay != isDay {
+                    let tint = isDay ? backdrop.reflectionTint : UIColor(red: 0.50, green: 0.64, blue: 0.92, alpha: 1)
+                    scene.lightingEnvironment.contents = Self.studioEnvironment(tint: tint)
+                }
                 mesh?.paint.forEach { $0.roughness.contents = weather?.isWet == true ? 0.14 : 0.23 }
-                mesh?.lamps.forEach { $0.emission.intensity = driving ? 1.65 : 0.04 }
-                spotlights.forEach { $0.intensity = driving ? 1250 : 0 }
+                let headlightsOn = driving || !isDay
+                let headlightEmission = headlightsOn ? 1.65 : 0.04
+                mesh?.lamps.forEach { $0.emission.intensity = headlightEmission }
+                spotlights.forEach { $0.intensity = headlightsOn ? 1250 : 0 }
                 charge.intensity = charging ? 150 : 0
                 if previous?.charging != charging || previous?.motion != motion {
                     setChargeAnimation(charging: charging, motion: motion)
                 }
             }
 
-            if motion, let entranceID, entranceID != lastEntranceID {
+            if let entranceID, entranceID != lastEntranceID {
                 lastEntranceID = entranceID
+                turntable.removeAction(forKey: "coast")
+                heading = 0
+                turntable.eulerAngles.y = 0
                 rig.removeAction(forKey: "arrival")
-                rig.position = SCNVector3(-2.7, 0, -0.2)
-                rig.eulerAngles.y = -0.11
-                let approach = SCNAction.customAction(duration: 1.35) { node, elapsed in
-                    let progress = min(max(Double(elapsed) / 1.35, 0), 1)
-                    let remaining = Float(pow(1 - progress, 3))
-                    node.position = SCNVector3(-2.7 * remaining, 0, -0.2 * remaining)
-                    node.eulerAngles.y = -0.11 * remaining
-                }
-                rig.runAction(approach, forKey: "arrival")
-                if !driving {
-                    for wheel in mesh?.wheels ?? [] {
-                        let roll = SCNAction.rotateBy(x: 0, y: 0, z: -2.7 / 0.34, duration: 1.35)
-                        roll.timingMode = .easeOut
-                        wheel.runAction(roll, forKey: "rollIn")
+                if motion {
+                    let distance = 4.8
+                    let duration = 1.2
+                    rig.position = SCNVector3(-distance, 0, 0)
+                    let approach = SCNAction.move(to: SCNVector3Zero, duration: duration)
+                    approach.timingMode = .easeOut
+                    rig.runAction(approach, forKey: "arrival")
+                    if !driving {
+                        for wheel in mesh?.wheels ?? [] {
+                            wheel.removeAction(forKey: "rollIn")
+                            let roll = SCNAction.rotateBy(x: 0, y: 0, z: -distance / 0.34, duration: duration)
+                            roll.timingMode = .easeOut
+                            wheel.runAction(roll, forKey: "rollIn")
+                        }
                     }
                 }
             }
@@ -231,7 +257,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             if !motion {
                 rig.removeAction(forKey: "arrival")
                 rig.position = SCNVector3Zero
-                rig.eulerAngles.y = 0
+                turntable.removeAction(forKey: "coast")
                 mesh?.wheels.forEach { $0.removeAction(forKey: "rollIn") }
             }
 
@@ -249,9 +275,84 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                     }
                 }
             }
-            view.preferredFramesPerSecond = driving || rig.action(forKey: "arrival") != nil ? 60 : 30
+            view.preferredFramesPerSecond = 60
             view.rendersContinuously = false
-            view.isPlaying = motion
+            // SceneKit must render manual gestures even with Reduce Motion enabled.
+            view.isPlaying = true
+        }
+
+        func installInteractions(on view: SCNView) {
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(dragCar(_:)))
+            pan.maximumNumberOfTouches = 1
+            pan.delegate = self
+            view.addGestureRecognizer(pan)
+            view.isAccessibilityElement = true
+            view.accessibilityLabel = "Tesla Model 3 三维车模"
+            view.accessibilityCustomActions = [
+                UIAccessibilityCustomAction(name: "向左旋转", target: self, selector: #selector(rotateLeft(_:))),
+                UIAccessibilityCustomAction(name: "向右旋转", target: self, selector: #selector(rotateRight(_:))),
+                UIAccessibilityCustomAction(name: "恢复初始视角", target: self, selector: #selector(resetAngle(_:))),
+            ]
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+
+        @objc private func dragCar(_ pan: UIPanGestureRecognizer) {
+            let width = max(pan.view?.bounds.width ?? 0, 1)
+            let radiansPerPoint = 2 * CGFloat.pi / width
+            switch pan.state {
+            case .began:
+                captureAngle()
+                fallthrough
+            case .changed:
+                heading += pan.translation(in: pan.view).x * radiansPerPoint
+                turntable.eulerAngles.y = Float(heading)
+                pan.setTranslation(.zero, in: pan.view)
+            case .ended:
+                let glide = pan.velocity(in: pan.view).x * radiansPerPoint * 0.115
+                if allowsMomentum { rotate(to: heading + min(max(glide, -1.30), 1.30)) }
+            default:
+                break
+            }
+        }
+
+        private func captureAngle() {
+            heading = CGFloat(turntable.presentation.eulerAngles.y)
+            turntable.removeAction(forKey: "coast")
+            turntable.eulerAngles.y = Float(heading)
+        }
+
+        private func rotate(to angle: CGFloat) {
+            if allowsMomentum {
+                let action = SCNAction.rotateTo(x: 0, y: angle, z: 0, duration: 0.34, usesShortestUnitArc: true)
+                action.timingMode = .easeOut
+                turntable.runAction(action, forKey: "coast")
+            } else {
+                turntable.eulerAngles.y = Float(angle)
+            }
+            heading = angle
+        }
+
+        @objc private func rotateLeft(_ action: UIAccessibilityCustomAction) -> Bool {
+            captureAngle()
+            rotate(to: heading - .pi / 4)
+            return true
+        }
+
+        @objc private func rotateRight(_ action: UIAccessibilityCustomAction) -> Bool {
+            captureAngle()
+            rotate(to: heading + .pi / 4)
+            return true
+        }
+
+        @objc private func resetAngle(_ action: UIAccessibilityCustomAction) -> Bool {
+            captureAngle()
+            rotate(to: 0)
+            return true
         }
 
         private func setChargeAnimation(charging: Bool, motion: Bool) {
@@ -275,7 +376,22 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             }
         }
 
-        private static func studioEnvironment() -> UIImage {
+        private static func contactShadow() -> UIImage {
+            let size = CGSize(width: 128, height: 128)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            return UIGraphicsImageRenderer(size: size, format: format).image { context in
+                let colorSpace = CGColorSpaceCreateDeviceRGB()
+                let colors = [UIColor.black.withAlphaComponent(0.77).cgColor,
+                              UIColor.black.withAlphaComponent(0.47).cgColor,
+                              UIColor.clear.cgColor] as CFArray
+                guard let gradient = CGGradient(colorsSpace: colorSpace, colors: colors, locations: [0, 0.57, 1]) else { return }
+                let center = CGPoint(x: 64, y: 64)
+                context.cgContext.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: 64, options: [])
+            }
+        }
+
+        private static func studioEnvironment(tint: UIColor) -> UIImage {
             let size = CGSize(width: 512, height: 256)
             return UIGraphicsImageRenderer(size: size).image { context in
                 UIColor(red: 0.15, green: 0.19, blue: 0.26, alpha: 1).setFill()
@@ -283,64 +399,8 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 UIColor(white: 0.92, alpha: 1).setFill()
                 context.fill(CGRect(x: 35, y: 38, width: 240, height: 20))
                 context.fill(CGRect(x: 354, y: 100, width: 116, height: 8))
-                UIColor(red: 0.43, green: 0.62, blue: 0.88, alpha: 1).setFill()
+                tint.withAlphaComponent(0.78).setFill()
                 context.fill(CGRect(x: 45, y: 98, width: 138, height: 40))
-            }
-        }
-    }
-}
-
-struct TeslaWeatherOverlay: View {
-    let weather: TeslaWeather?
-    let detailed: NinebotWeather?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            if let weather {
-                if weather == .storm || weather == .blizzard {
-                    LinearGradient(colors: [Color.indigo.opacity(0.22), .clear, .black.opacity(0.25)], startPoint: .top, endPoint: .bottom)
-                } else if weather == .ice {
-                    LinearGradient(colors: [Color.cyan.opacity(0.18), .clear, Color.blue.opacity(0.12)], startPoint: .top, endPoint: .bottom)
-                } else if weather == .cloudy {
-                    LinearGradient(colors: [Color.blue.opacity(0.12), .clear, Color.gray.opacity(0.12)], startPoint: .top, endPoint: .bottom)
-                }
-                if [.rain, .drizzle, .ice, .storm, .snow, .blizzard].contains(weather) {
-                    TimelineView(.animation(minimumInterval: reduceMotion ? 1 : 1.0 / 30, paused: reduceMotion)) { timeline in
-                        Canvas { context, size in draw(weather, context: context, size: size, time: timeline.date.timeIntervalSinceReferenceDate) }
-                    }
-                }
-                Label(detailed?.title ?? weather.title, systemImage: weather.systemImage)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 7)
-                    .background(.black.opacity(0.42), in: Capsule()).padding(12)
-            }
-        }
-        .allowsHitTesting(false)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-    }
-
-    private func draw(_ weather: TeslaWeather, context: GraphicsContext, size: CGSize, time: Double) {
-        if [.rain, .drizzle, .ice, .storm].contains(weather) {
-            let count = weather == .storm ? 82 : (weather == .drizzle ? 24 : (weather == .ice ? 36 : 48))
-            for index in 0..<count {
-                let seed = Double((index * 47) % 101) / 100
-                let x = CGFloat((index * 71) % 100) / 100 * size.width
-                let travel = (time * (weather == .storm ? 235 : weather == .drizzle ? 92 : 155) + seed * size.height * 1.7).truncatingRemainder(dividingBy: size.height + 50)
-                var path = Path()
-                path.move(to: CGPoint(x: x, y: CGFloat(travel) - 25))
-                path.addLine(to: CGPoint(x: x - (weather == .storm ? 24 : 12), y: CGFloat(travel) + (weather == .drizzle ? 14 : 33)))
-                context.stroke(path, with: .color(.white.opacity(weather == .storm ? 0.32 : (weather == .ice ? 0.34 : 0.19))), lineWidth: 0.9)
-            }
-        } else {
-            let blizzard = weather == .blizzard
-            for index in 0..<(blizzard ? 90 : 32) {
-                let seed = Double((index * 37) % 101) / 100
-                let x = CGFloat((index * 61) % 100) / 100 * size.width
-                let travel = (time * (blizzard ? 72 : 23) + seed * size.height * 1.5).truncatingRemainder(dividingBy: size.height + 22)
-                let diameter = 1.7 + CGFloat(index % 4)
-                let rect = CGRect(x: x, y: CGFloat(travel) - 12, width: diameter, height: diameter)
-                context.fill(Path(ellipseIn: rect), with: .color(.white.opacity(blizzard ? 0.8 : 0.58)))
             }
         }
     }

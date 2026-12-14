@@ -9,9 +9,9 @@ on:
         default: true
         type: boolean
       release_tag:
-        description: "Release tag (must match the app version; default: v56)"
+        description: "Release tag (must match the app version; default: v57)"
         required: false
-        default: v56
+        default: v57
         type: string
       runner:
         description: GitHub-hosted macOS build runner
@@ -32,11 +32,11 @@ permissions:
 jobs:
   build-ipa:
     name: Build unsigned iOS IPA
-    # Pin the hosted image so the Xcode/macOS environment does not change
-    # underneath the build. macOS 15 includes an iOS 18-capable Xcode and is
-    # sufficient for the current deployment target.
     runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 60
+    env:
+      # Liquid Glass requires the iOS 26 SDK, which is newer than the default Xcode on macOS 15.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
 
     steps:
       - name: Check out source

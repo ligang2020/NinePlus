@@ -1,9 +1,9 @@
 import Foundation
 import SwiftUI
 import MapKit
+import UIKit
 
-/// The primary app shell follows the supplied premium mobility reference: a
-/// dark canvas, five destinations, and electric-blue energy indicators.
+/// Main shell for vehicle status, location, dashboard, charging and history.
 struct EliteMobilityShell: View {
     @ObservedObject var model: NinebotViewModel
     @StateObject private var weatherModel = NinebotWeatherModel()
@@ -47,10 +47,6 @@ struct EliteMobilityShell: View {
                 case .charge:
                     EliteChargeView(model: model, weatherModel: weatherModel) {
                         selectedTab = .home
-                    }
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        EliteWeatherSummary(model: weatherModel, location: model.dashboard.primaryVehicle?.state.locationDescription)
-                            .padding(.horizontal, 16).padding(.top, 5)
                     }
                 case .records:
                     NavigationStack {
@@ -109,7 +105,6 @@ struct EliteMobilityShell: View {
                     }
             }
         }
-        .preferredColorScheme(.dark)
     }
 
     private var weatherCoordinate: CLLocationCoordinate2D? {
@@ -134,6 +129,9 @@ private struct EliteSourcesView: View {
                 Link("Tesla Model 3 Highland · RBLXSupercars", destination: URL(string: "https://github.com/ligang2020/NinePlus/blob/v56/docs/highland-asset.md")!)
                 Link("Creative Commons BY 4.0", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
                 Text("NinePlus 对车模进行了独立车轮、车灯和材质适配。")
+            }
+            Section("场景背景") {
+                Link("照片作者和授权", destination: URL(string: "https://github.com/ligang2020/NinePlus/blob/v57/docs/garage-scenes.md")!)
             }
             Section("天气数据") {
                 Link("Open-Meteo", destination: URL(string: "https://open-meteo.com/")!)
@@ -232,7 +230,7 @@ struct EliteWeatherSummary: View {
         .background(Color.eliteSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(isHazardous ? Color.eliteWarning.opacity(0.38) : Color.white.opacity(0.07), lineWidth: 1)
+                .stroke(isHazardous ? Color.eliteWarning.opacity(0.38) : Color.eliteOutline, lineWidth: 1)
         }
         .accessibilityElement(children: .combine)
     }
@@ -240,22 +238,24 @@ struct EliteWeatherSummary: View {
 
 private struct EliteTabBar: View {
     @Binding var selectedTab: EliteMobilityTab
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var tabSelection
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(EliteMobilityTab.allCases, id: \.self) { tab in
                 Button {
-                    withAnimation(.snappy(duration: 0.24, extraBounce: 0.08)) {
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) {
                         selectedTab = tab
                     }
                 } label: {
                     VStack(spacing: 5) {
                         ZStack {
                             if selectedTab == tab {
-                                Circle()
-                                    .fill(Color.elitePrimary.opacity(0.18))
-                                    .frame(width: 38, height: 38)
-                                    .transition(.scale.combined(with: .opacity))
+                                Capsule()
+                                    .fill(Color.elitePrimary.opacity(0.16))
+                                    .frame(width: 54, height: 34)
+                                    .matchedGeometryEffect(id: "activeTab", in: tabSelection)
                             }
 
                             Image(systemName: tab.systemImage)
@@ -280,11 +280,18 @@ private struct EliteTabBar: View {
         .padding(.horizontal, 12)
         .padding(.top, 9)
         .padding(.bottom, 7)
-        .background(.ultraThinMaterial, in: Capsule())
-        .background(Color.eliteSurface.opacity(0.94), in: Capsule())
-        .clipShape(Capsule())
-        .overlay {
-            Capsule().stroke(Color.white.opacity(0.10), lineWidth: 1)
+        .modifier(EliteTabGlass())
+    }
+}
+
+private struct EliteTabGlass: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: .capsule)
+        } else {
+            content
+                .background(.thinMaterial, in: .capsule)
+                .overlay { Capsule().strokeBorder(Color.eliteOutline, lineWidth: 1) }
         }
     }
 }
@@ -299,12 +306,8 @@ private struct EliteHomeView: View {
 
     @State private var isShowingVehiclePicker = false
     @State private var pendingAction: NinebotVehicleAction?
-    @State private var selectedWeather: TeslaWeather?
-    @State private var entranceID = 0
-
-    private var presentationWeather: TeslaWeather {
-        selectedWeather ?? weatherModel.weather?.condition ?? .cloudy
-    }
+    @State private var pendingVehicleSN: String?
+    @State private var entranceToken = UUID()
 
     private var snapshot: NinebotVehicleSnapshot? {
         model.dashboard.primaryVehicle
@@ -321,12 +324,13 @@ private struct EliteHomeView: View {
                     onOpenSettings: onOpenSettings
                 )
 
-                EliteWeatherSummary(model: weatherModel, location: snapshot?.state.locationDescription)
-
                 if let snapshot {
-                    EliteVehicleStage(snapshot: snapshot, weather: presentationWeather, liveWeather: selectedWeather == nil ? weatherModel.weather : nil, entranceID: entranceID)
-
-                    EliteWeatherPicker(selection: $selectedWeather, liveWeather: weatherModel.weather)
+                    VehicleGarageView(
+                        snapshot: snapshot,
+                        liveWeather: weatherModel.weather,
+                        entranceID: "\(snapshot.vehicle.sn):\(entranceToken.uuidString)"
+                    )
+                    .padding(.horizontal, -8)
 
                     if let message = model.latestVehicleActionMessage {
                         EliteVehicleActionFeedback(
@@ -365,16 +369,15 @@ private struct EliteHomeView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 10)
-            .padding(.bottom, 112)
+            .padding(.bottom, 26)
         }
         .background(Color.eliteBackground)
-        .onAppear { entranceID += 1 }
         .refreshable {
             await model.refreshDashboard()
         }
-        .sheet(isPresented: $isShowingVehiclePicker) {
-            EliteVehiclePicker(model: model)
-                .presentationDetents([.medium])
+        .sheet(isPresented: $isShowingVehiclePicker, onDismiss: selectPendingVehicle) {
+            EliteVehiclePicker(model: model) { pendingVehicleSN = $0 }
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         .alert(item: $pendingAction) { action in
@@ -385,6 +388,13 @@ private struct EliteHomeView: View {
                 secondaryButton: .cancel(Text("取消"))
             )
         }
+    }
+
+    private func selectPendingVehicle() {
+        guard let sn = pendingVehicleSN else { return }
+        pendingVehicleSN = nil
+        if snapshot?.vehicle.sn != sn { model.selectVehicle(sn: sn) }
+        entranceToken = UUID()
     }
 
     private func requestAction(_ action: NinebotVehicleAction) {
@@ -466,225 +476,6 @@ enum NinebotDaylight {
     static func isDay(at date: Date = Date()) -> Bool {
         let hour = Calendar.autoupdatingCurrent.component(.hour, from: date)
         return (dayStartHour..<nightStartHour).contains(hour)
-    }
-}
-
-private func eliteIsDay(at date: Date = Date()) -> Bool {
-    NinebotDaylight.isDay(at: date)
-}
-
-private func eliteTeslaImageName(for state: NinebotVehicleState, isDay: Bool = eliteIsDay()) -> String {
-    if state.isCharging == true {
-        return isDay ? "EliteChargingVehicleDay" : "EliteChargingVehicle"
-    }
-    if state.isRideActive {
-        return isDay ? "TeslaCybertruckRidingDay" : "TeslaCybertruckRiding"
-    }
-    return isDay ? "TeslaCybertruckParkedDay" : "TeslaCybertruckParked"
-}
-
-private struct EliteVehicleStage: View {
-    var snapshot: NinebotVehicleSnapshot
-    var weather: TeslaWeather
-    var liveWeather: NinebotWeather?
-    var entranceID: Int
-
-    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
-
-    private var isCharging: Bool { snapshot.state.isCharging == true }
-    private var isRideActive: Bool { !isCharging && snapshot.state.isRiding == true }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(isCharging ? Color.eliteSuccess : Color.elitePrimaryLight)
-                                .frame(width: 8, height: 8)
-
-                            Text(isCharging ? "充电中" : (isRideActive ? "行驶中" : snapshot.state.primaryStatusText))
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Color.eliteSecondaryText)
-                        }
-
-                        Text(snapshot.state.localEstimatedMileageText)
-                            .font(.system(size: 56, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(Color.elitePrimaryText)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.68)
-
-                        HStack(alignment: .lastTextBaseline, spacing: 5) {
-                            Text("预计可行驶")
-                            Text("·")
-                            Text(snapshot.state.batteryText)
-                        }
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Color.eliteSecondaryText)
-                    }
-
-                    Spacer(minLength: 0)
-
-                    VStack(alignment: .trailing, spacing: 8) {
-                        Text("Model 3 Highland")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Color.elitePrimaryText)
-                            .lineLimit(1)
-                        HStack(spacing: 6) {
-                            Image(systemName: isCharging ? "bolt.fill" : "battery.100percent")
-                            Text(snapshot.state.batteryText)
-                        }
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(isCharging ? Color.eliteSuccess : Color.eliteSecondaryText)
-                    }
-                }
-                .padding(.horizontal, 2)
-
-                EliteEnergyProgressBar(fraction: snapshot.state.batteryFraction, isCharging: isCharging)
-                    .frame(height: 5)
-                    .padding(.top, 12)
-
-                ZStack(alignment: .bottom) {
-                    RadialGradient(
-                        colors: [Color.elitePrimary.opacity(0.24), .clear],
-                        center: .center,
-                        startRadius: 20,
-                        endRadius: 220
-                    )
-
-                    Ellipse()
-                        .fill(Color.black.opacity(0.55))
-                        .frame(width: 280, height: 24)
-                        .blur(radius: 10)
-                        .offset(y: -20)
-
-                    TeslaModel3SceneView(
-                        isDriving: isRideActive,
-                        speed: snapshot.state.currentSpeedKmh,
-                        isCharging: isCharging,
-                        weather: weather,
-                        isDay: liveWeather?.isDay ?? NinebotDaylight.isDay(),
-                        entranceID: entranceID
-                    )
-                    .overlay {
-                        TeslaWeatherOverlay(weather: weather, detailed: liveWeather)
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .accessibilityLabel("Tesla Model 3 三维车辆展示")
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 300)
-                        .opacity(accessibilityReduceMotion ? 0.98 : 1)
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 306)
-
-                HStack(spacing: 8) {
-                    Image(systemName: isCharging ? "bolt.fill" : (isRideActive ? "location.fill" : "lock.fill"))
-                    Text(isCharging ? snapshot.state.chargeSummaryText : (isRideActive ? snapshot.state.currentSpeedText : "锁车状态 · \(snapshot.state.lockText)"))
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    Text(eliteTime(snapshot.state.updatedAt))
-                        .monospacedDigit()
-                }
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Color.eliteSecondaryText)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(Color.eliteSurfaceHigh, in: Capsule())
-        }
-        .padding(18)
-        .background(Color.eliteBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 30, style: .continuous)
-                .stroke(Color.eliteOutline, lineWidth: 1)
-        }
-        .frame(minHeight: 490)
-    }
-}
-
-private struct EliteWeatherPicker: View {
-    @Binding var selection: TeslaWeather?
-    var liveWeather: NinebotWeather?
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 7) {
-                weatherChoice("实时", icon: "location.fill", tint: liveWeather?.condition.tint ?? Color.elitePrimaryLight, active: selection == nil) { selection = nil }
-                ForEach(TeslaWeather.allCases) { weather in
-                    weatherChoice(weather.title, icon: weather.systemImage, tint: weather.tint, active: selection == weather) { selection = weather }
-                }
-            }
-            .padding(.vertical, 2)
-        }
-        .accessibilityLabel("天气展示选择")
-    }
-
-    private func weatherChoice(_ title: String, icon: String, tint: Color, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 10, weight: .semibold))
-                Text(title).font(.system(size: 10, weight: .semibold))
-            }
-            .foregroundStyle(active ? tint : Color.eliteSecondaryText)
-            .padding(.horizontal, 9).padding(.vertical, 8)
-            .background(active ? tint.opacity(0.16) : Color.eliteSurfaceHigh, in: Capsule())
-            .overlay { Capsule().stroke(active ? tint.opacity(0.55) : Color.eliteOutline, lineWidth: 0.8) }
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(active ? .isSelected : [])
-    }
-}
-
-private struct EliteGridGlow: View {
-    var body: some View {
-        GeometryReader { proxy in
-            ZStack {
-                RadialGradient(
-                    colors: [Color.elitePrimary.opacity(0.30), .clear],
-                    center: .center,
-                    startRadius: 6,
-                    endRadius: proxy.size.width * 0.64
-                )
-                .offset(y: 58)
-
-                Path { path in
-                    let width = proxy.size.width
-                    let height = proxy.size.height
-                    for index in 0...8 {
-                        let y = height * 0.58 + CGFloat(index) * 18
-                        path.move(to: CGPoint(x: 0, y: y))
-                        path.addLine(to: CGPoint(x: width, y: y))
-                    }
-                    for index in 0...10 {
-                        let x = width * CGFloat(index) / 10
-                        path.move(to: CGPoint(x: width / 2, y: height * 0.45))
-                        path.addLine(to: CGPoint(x: x, y: height))
-                    }
-                }
-                .stroke(Color.elitePrimary.opacity(0.10), lineWidth: 0.7)
-            }
-        }
-        .allowsHitTesting(false)
-    }
-}
-
-private struct EliteChargingPort: View {
-    var body: some View {
-        HStack(alignment: .bottom, spacing: -8) {
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(Color.eliteSurfaceBright)
-                .frame(width: 19, height: 52)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .stroke(Color.elitePrimary.opacity(0.65), lineWidth: 1)
-                }
-            Capsule()
-                .stroke(Color.elitePrimary.opacity(0.72), style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                .frame(width: 36, height: 16)
-                .rotationEffect(.degrees(-12))
-        }
     }
 }
 
@@ -1036,6 +827,7 @@ private struct EliteEmptyVehicleCard: View {
                     .font(.subheadline.weight(.bold))
                     .padding(.horizontal, 20)
                     .padding(.vertical, 12)
+                    .foregroundStyle(.white)
                     .background(Color.elitePrimary, in: Capsule())
             }
             .buttonStyle(.plain)
@@ -1049,46 +841,48 @@ private struct EliteEmptyVehicleCard: View {
 
 private struct EliteVehiclePicker: View {
     @ObservedObject var model: NinebotViewModel
+    var select: (String) -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("选择车辆")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(Color.elitePrimaryText)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("选择车辆")
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(Color.elitePrimaryText)
 
-            ForEach(model.dashboard.vehicles) { vehicle in
-                Button {
-                    model.selectVehicle(sn: vehicle.vehicle.sn)
-                    dismiss()
-                } label: {
-                    HStack(spacing: 13) {
-                        Image(eliteTeslaImageName(for: vehicle.state, isDay: eliteIsDay()))
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 68, height: 46)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(vehicle.vehicle.name)
-                                .font(.headline)
-                                .foregroundStyle(Color.elitePrimaryText)
-                            Text("\(vehicle.state.batteryText) · \(vehicle.state.enduranceText)")
-                                .font(.caption)
-                                .foregroundStyle(Color.eliteSecondaryText)
+                ForEach(model.dashboard.vehicles) { vehicle in
+                    Button {
+                        select(vehicle.vehicle.sn)
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 13) {
+                            Image(systemName: "car.side.fill")
+                                .font(.title2)
+                                .foregroundStyle(Color.elitePrimaryLight)
+                                .frame(width: 60, height: 44)
+                                .background(Color.eliteSurfaceHigh, in: .rect(cornerRadius: 10))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(vehicle.vehicle.name)
+                                    .font(.headline)
+                                    .foregroundStyle(Color.elitePrimaryText)
+                                Text("\(vehicle.state.batteryText) · \(vehicle.state.enduranceText)")
+                                    .font(.caption)
+                                    .foregroundStyle(Color.eliteSecondaryText)
+                            }
+                            Spacer()
+                            Image(systemName: model.dashboard.selectedSN == vehicle.vehicle.sn ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(model.dashboard.selectedSN == vehicle.vehicle.sn ? Color.elitePrimaryLight : Color.eliteSecondaryText)
                         }
-                        Spacer()
-                        Image(systemName: model.dashboard.selectedSN == vehicle.vehicle.sn ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(model.dashboard.selectedSN == vehicle.vehicle.sn ? Color.elitePrimaryLight : Color.eliteSecondaryText)
+                        .padding(14)
+                        .eliteCard(cornerRadius: 20)
                     }
-                    .padding(14)
-                    .eliteCard(cornerRadius: 20)
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-            }
 
-            Spacer(minLength: 0)
+            }
+            .padding(20)
         }
-        .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.eliteBackground.ignoresSafeArea())
     }
@@ -1131,7 +925,7 @@ private struct EliteChargeView: View {
                 }
 
                 if let snapshot {
-                    EliteChargingHero(snapshot: snapshot, weatherModel: weatherModel)
+                    VehicleGarageView(snapshot: snapshot, liveWeather: weatherModel.weather, chargingPage: true)
                     EliteChargeFacts(snapshot: snapshot)
                     // The chart is part of the native charging screen.
                     EliteChargingPowerCurveCard(
@@ -1172,95 +966,7 @@ private struct EliteChargeView: View {
     }
 }
 
-private struct EliteChargingHero: View {
-    var snapshot: NinebotVehicleSnapshot
-    @ObservedObject var weatherModel: NinebotWeatherModel
-
-    private var state: NinebotVehicleState { snapshot.state }
-    private var fullChargeRange: Double? { eliteFullChargeRange(for: state) }
-
-    var body: some View {
-        VStack(spacing: 18) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 30, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.eliteSurfaceBright, Color.eliteSurface, Color.eliteSurfaceLowest],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-
-                TeslaModel3SceneView(
-                    isDriving: false,
-                    speed: nil,
-                    isCharging: state.isCharging == true,
-                    weather: weatherModel.weather?.condition,
-                    isDay: weatherModel.weather?.isDay ?? NinebotDaylight.isDay()
-                )
-                .overlay {
-                    TeslaWeatherOverlay(weather: weatherModel.weather?.condition ?? .cloudy, detailed: weatherModel.weather)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-            }
-            .frame(height: 230)
-            .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-
-            VStack(spacing: 2) {
-                Text(state.isCharging == true ? "正在充电" : "电量概览")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Color.eliteSecondaryText)
-                HStack(alignment: .lastTextBaseline, spacing: 4) {
-                    Text(state.battery.map { String($0) } ?? "--")
-                        .font(.system(size: 66, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(Color.elitePrimaryLight)
-                    Text("%")
-                        .font(.system(size: 28, weight: .bold))
-                        .foregroundStyle(Color.elitePrimaryText)
-                }
-                HStack(spacing: 8) {
-                    Image(systemName: "bolt.fill")
-                        .foregroundStyle(Color.elitePrimaryLight)
-                    Text(state.isCharging == true ? state.chargingPowerText : "未连接充电器")
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color.elitePrimaryText)
-                }
-            }
-
-            VStack(spacing: 8) {
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.12))
-                        Capsule()
-                            .fill(LinearGradient(colors: [Color.elitePrimaryDark, Color.elitePrimary], startPoint: .leading, endPoint: .trailing))
-                            .frame(width: max(proxy.size.width * state.batteryFraction, 6))
-                    }
-                }
-                .frame(height: 12)
-
-                HStack {
-                    Text("当前电量")
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(state.isCharging == true ? "预计充满 \(state.estimatedFullChargeTimeText)" : "预计续航 \(state.enduranceText)")
-                        if state.isCharging == true, let fullChargeRange {
-                            Text("充满后预计续航 \(fullChargeRange.formatted(.number.precision(.fractionLength(0)))) km")
-                                .foregroundStyle(Color.elitePrimaryLight)
-                        }
-                    }
-                    .multilineTextAlignment(.trailing)
-                }
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Color.eliteSecondaryText)
-            }
-        }
-        .padding(14)
-        .eliteCard(cornerRadius: 32, glow: state.isCharging == true)
-    }
-}
-
-private func eliteFullChargeRange(for state: NinebotVehicleState) -> Double? {
+func eliteFullChargeRange(for state: NinebotVehicleState) -> Double? {
     guard let battery = state.battery, (1...100).contains(battery),
           let currentRange = state.localEstimatedMileage,
           currentRange.isFinite, currentRange > 0 else { return nil }
@@ -1445,7 +1151,7 @@ private struct EliteChargingPowerCurveCard: View {
                     segmentBands(in: rect)
                     VStack(spacing: 0) {
                         ForEach(0..<4, id: \.self) { _ in
-                            Rectangle().fill(Color.white.opacity(0.065)).frame(height: 0.5).frame(maxHeight: .infinity)
+                            Rectangle().fill(Color.eliteOutline.opacity(0.6)).frame(height: 0.5).frame(maxHeight: .infinity)
                         }
                     }
                     powerAreaPath(locations: locations, rect: rect)
@@ -1455,7 +1161,7 @@ private struct EliteChargingPowerCurveCard: View {
                         .shadow(color: Color.elitePrimary.opacity(0.48), radius: 5)
 
                     if let last = locations.last {
-                        Circle().fill(Color.white).frame(width: 9, height: 9)
+                        Circle().fill(Color.elitePrimaryText).frame(width: 9, height: 9)
                             .overlay(Circle().fill(Color.elitePrimaryLight).frame(width: 5, height: 5))
                             .shadow(color: Color.elitePrimaryLight.opacity(0.8), radius: 7)
                             .position(last)
@@ -1464,7 +1170,7 @@ private struct EliteChargingPowerCurveCard: View {
                     annotation(for: lowPoint, title: "低峰", in: rect)
                     if let selectedPoint, let location = location(for: selectedPoint, in: rect) {
                         RuleMarkView()
-                            .stroke(Color.white.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                            .stroke(Color.elitePrimaryText.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                             .frame(width: 1, height: rect.height)
                             .position(x: location.x, y: rect.midY)
                         Tooltip(point: selectedPoint)
@@ -1500,10 +1206,10 @@ private struct EliteChargingPowerCurveCard: View {
     private var summary: some View {
         HStack(spacing: 0) {
             ElitePowerStat(title: "峰值功率", value: powerText(analysis.peakPower))
-            Divider().frame(height: 26).overlay(Color.white.opacity(0.12))
+            Divider().frame(height: 26).overlay(Color.eliteOutline)
             ElitePowerStat(title: "平均功率", value: powerText(analysis.averagePower))
             if let instantaneousPeak = analysis.instantaneousPeak {
-                Divider().frame(height: 26).overlay(Color.white.opacity(0.12))
+                Divider().frame(height: 26).overlay(Color.eliteOutline)
                 ElitePowerStat(title: "瞬时峰值", value: powerText(instantaneousPeak.power))
             }
         }
@@ -1533,7 +1239,7 @@ private struct EliteChargingPowerCurveCard: View {
                         }
                         .padding(12)
                         .frame(width: 164, alignment: .leading)
-                        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                        .background(Color.eliteTrack.opacity(0.44), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
                     }
                 }
             }
@@ -1591,7 +1297,7 @@ private struct EliteChargingPowerCurveCard: View {
         ForEach(analysis.segments) { segment in
             if let start = location(for: analysis.points.first(where: { $0.timestamp == segment.startTime }) ?? analysis.points.first!, in: rect),
                let end = location(for: analysis.points.first(where: { $0.timestamp == segment.endTime }) ?? analysis.points.last!, in: rect) {
-                Rectangle().fill(Color.white.opacity(segment.type == .highPower ? 0.045 : 0.018))
+                Rectangle().fill(Color.eliteTrack.opacity(segment.type == .highPower ? 0.44 : 0.18))
                     .frame(width: max(end.x - start.x, 1), height: rect.height)
                     .position(x: (start.x + end.x) / 2, y: rect.midY)
             }
@@ -1688,8 +1394,7 @@ private struct EliteChargeDetailView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                EliteWeatherSummary(model: weatherModel, location: snapshot.state.locationDescription)
-                EliteChargingHero(snapshot: snapshot, weatherModel: weatherModel)
+                VehicleGarageView(snapshot: snapshot, liveWeather: weatherModel.weather, chargingPage: true)
                 EliteChargeFacts(snapshot: snapshot)
             }
             .padding(16)
@@ -1742,33 +1447,44 @@ extension View {
         .overlay {
             shape.stroke(
                 LinearGradient(
-                    colors: [Color.white.opacity(0.14), Color.white.opacity(0.025)],
+                    colors: [Color.eliteOutline, Color.eliteOutline.opacity(0.25)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 ),
                 lineWidth: 1
             )
         }
-        .shadow(color: glow ? Color.elitePrimary.opacity(0.18) : Color.black.opacity(0.26), radius: glow ? 28 : 16, x: 0, y: 10)
+        .shadow(color: glow ? Color.elitePrimary.opacity(0.18) : Color.eliteCardShadow, radius: glow ? 28 : 16, x: 0, y: 10)
     }
 }
 
 extension Color {
-    static let eliteBackground = Color(red: 0.035, green: 0.035, blue: 0.043)
-    static let eliteSurfaceLowest = Color(red: 0.055, green: 0.055, blue: 0.063)
-    static let eliteSurface = Color(red: 0.105, green: 0.105, blue: 0.118)
-    static let eliteSurfaceHigh = Color(red: 0.145, green: 0.145, blue: 0.158)
-    static let eliteSurfaceBright = Color(red: 0.22, green: 0.22, blue: 0.24)
-    static let elitePrimary = Color(red: 0.16, green: 0.42, blue: 1.0)
-    static let elitePrimaryDark = Color(red: 0.08, green: 0.18, blue: 0.48)
-    static let elitePrimaryLight = Color(red: 0.48, green: 0.66, blue: 1.0)
-    static let elitePrimaryText = Color.white.opacity(0.94)
-    static let eliteSecondaryText = Color.white.opacity(0.57)
-    static let eliteOutline = Color.white.opacity(0.12)
-    static let eliteTrack = Color.white.opacity(0.12)
-    static let eliteSuccess = Color(red: 0.12, green: 0.82, blue: 0.32)
-    static let eliteWarning = Color(red: 1.0, green: 0.62, blue: 0.14)
-    static let eliteError = Color(red: 1.0, green: 0.27, blue: 0.30)
+    static let eliteBackground = adaptive(light: 0xF0F3F8, dark: 0x09090B)
+    static let eliteSurfaceLowest = adaptive(light: 0xF6F8FC, dark: 0x0E0E10)
+    static let eliteSurface = adaptive(light: 0xFFFFFF, dark: 0x1B1B1E)
+    static let eliteSurfaceHigh = adaptive(light: 0xE9EDF5, dark: 0x252528)
+    static let eliteSurfaceBright = adaptive(light: 0xD5DDEA, dark: 0x38383D)
+    static let elitePrimary = Color(red: 0.16, green: 0.42, blue: 1)
+    static let elitePrimaryLight = adaptive(light: 0x174DBA, dark: 0x7AA8FF)
+    static let elitePrimaryText = adaptive(light: 0x111827, dark: 0xF0F0F0)
+    static let eliteSecondaryText = adaptive(light: 0x4E5B70, dark: 0xA1A4AB)
+    static let eliteOutline = adaptive(light: 0x152C56, dark: 0xFFFFFF, alpha: 0.12)
+    static let eliteTrack = adaptive(light: 0x152C56, dark: 0xFFFFFF, alpha: 0.12)
+    static let eliteCardShadow = Color(uiColor: UIColor { traits in
+        UIColor.black.withAlphaComponent(traits.userInterfaceStyle == .dark ? 0.26 : 0.08)
+    })
+    static let eliteSuccess = adaptive(light: 0x087A45, dark: 0x1FD152)
+    static let eliteWarning = adaptive(light: 0x8D5300, dark: 0xFF9E24)
+    static let eliteError = adaptive(light: 0xB91C32, dark: 0xFF6165)
+
+    private static func adaptive(light: UInt32, dark: UInt32, alpha: CGFloat = 1) -> Color {
+        Color(uiColor: UIColor { traits in
+            let hex = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat((hex >> 16) & 255) / 255,
+                           green: CGFloat((hex >> 8) & 255) / 255,
+                           blue: CGFloat(hex & 255) / 255, alpha: alpha)
+        })
+    }
 }
 
 private func eliteTime(_ date: Date) -> String {
