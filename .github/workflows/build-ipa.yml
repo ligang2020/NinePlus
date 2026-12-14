@@ -20,6 +20,7 @@ on:
         options:
           - macos-15
           - macos-15-intel
+          - macos-26
   push:
     branches: [main, master]
     tags: ['v*']
