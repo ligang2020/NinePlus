@@ -2,12 +2,14 @@ import SwiftUI
 import UIKit
 
 enum GarageBackdrop: String, CaseIterable, Identifiable {
+    case studio = "Studio"
     case road = "Road", desert = "Desert", forest = "Forest", city = "City"
 
     var id: Self { self }
-    var asset: String { "Garage\(rawValue)" }
+    var photoAsset: String? { self == .studio ? nil : "Garage\(rawValue)" }
     var title: String {
         switch self {
+        case .studio: "展台"
         case .road: "公路"
         case .desert: "沙漠"
         case .forest: "森林"
@@ -17,6 +19,7 @@ enum GarageBackdrop: String, CaseIterable, Identifiable {
 
     var reflectionTint: UIColor {
         switch self {
+        case .studio: UIColor(white: 0.78, alpha: 1)
         case .road: UIColor(red: 0.68, green: 0.80, blue: 1, alpha: 1)
         case .desert: UIColor(red: 1, green: 0.73, blue: 0.49, alpha: 1)
         case .forest: UIColor(red: 0.69, green: 0.82, blue: 0.66, alpha: 1)
@@ -52,9 +55,9 @@ enum GarageLighting: String, CaseIterable, Identifiable {
 }
 
 struct GaragePreferences: DynamicProperty {
-    @AppStorage("NinePlus.garage.backdrop") var backdrop: GarageBackdrop = .road
+    @AppStorage("NinePlus.garage.stageBackdrop") var backdrop: GarageBackdrop = .studio
     @AppStorage("NinePlus.garage.lighting") var lighting: GarageLighting = .automatic
-    @AppStorage("NinePlus.garage.paint") var paintHex: Int = 0xC7CFDA
+    @AppStorage("NinePlus.garage.paint") var paintHex: Int = GaragePaint.defaultHex
     @AppStorage("NinePlus.garage.manual") var isManual = false
     @AppStorage("NinePlus.garage.weather") var manualWeather: TeslaWeather = .clear
 
@@ -93,7 +96,7 @@ struct VehicleGarageView: View {
             VStack(spacing: 0) {
                 header.padding(.horizontal, 18).padding(.top, 18)
                     .zIndex(1)
-                car(isDay: isDay).frame(height: chargingPage ? 280 : 320)
+                car(isDay: isDay).frame(height: chargingPage ? 265 : 298)
                 footer.padding(.horizontal, 18).padding(.bottom, 17)
             }
             .frame(maxWidth: .infinity)
@@ -135,7 +138,7 @@ struct VehicleGarageView: View {
                 .foregroundStyle(.white.opacity(0.83))
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(readingValue)
-                    .font(.system(size: typeSize.isAccessibilitySize ? 45 : 60, weight: .semibold, design: .rounded))
+                    .font(.system(size: typeSize.isAccessibilitySize ? 44 : 52, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                 Text(chargingPage ? "%" : "km")
@@ -144,6 +147,13 @@ struct VehicleGarageView: View {
             .lineLimit(1)
             .foregroundStyle(accent)
             .accessibilityElement(children: .combine)
+            if !chargingPage, state.battery != nil {
+                ProgressView(value: state.batteryFraction)
+                    .tint(Color(red: 0.35, green: 0.91, blue: 0.59))
+                    .frame(width: 68)
+                    .padding(.vertical, 3)
+                    .accessibilityHidden(true)
+            }
             Text(chargingPage ? (isCharging ? state.chargingPowerText : "未连接充电器") : "\(state.primaryStatusText) · \(state.batteryText)")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.83))
@@ -186,6 +196,15 @@ struct VehicleGarageView: View {
             backdrop: preferences.backdrop,
             paintHex: preferences.paintHex
         )
+        .mask {
+            // Blend the asphalt into the card above and below the SceneKit viewport.
+            LinearGradient(stops: [
+                .init(color: .clear, location: 0),
+                .init(color: .black, location: 0.12),
+                .init(color: .black, location: 0.86),
+                .init(color: .clear, location: 1)
+            ], startPoint: .top, endPoint: .bottom)
+        }
         .overlay {
             GaragePrecipitation(weather: weather, wind: preferences.isManual ? nil : liveWeather?.windSpeed, foreground: true)
                 .allowsHitTesting(false)
@@ -237,26 +256,28 @@ struct VehicleGarageView: View {
     private func backdrop(isDay: Bool) -> some View {
         GeometryReader { proxy in
             ZStack {
-                Color(red: 0.08, green: 0.12, blue: 0.15)
-                Image(preferences.backdrop.asset)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .center)
-                    .clipped()
-                    .saturation(!isDay ? 0.46 : (weather == .clear || weather == nil ? 0.89 : 0.57))
-                    .brightness(isDay ? (weather == .clear || weather == nil ? -0.03 : -0.14) : -0.10)
-                    .colorMultiply(isDay ? .white : Color(red: 0.42, green: 0.57, blue: 0.83))
-                if weather == .snow || weather == .blizzard {
-                    LinearGradient(colors: [.white.opacity(isDay ? 0.32 : 0.10), .clear, .white.opacity(isDay ? 0.20 : 0.08)], startPoint: .top, endPoint: .bottom)
-                } else if weather?.isWet == true {
-                    LinearGradient(colors: [Color(red: 0.16, green: 0.29, blue: 0.38).opacity(0.40), .clear, .black.opacity(0.24)], startPoint: .top, endPoint: .bottom)
+                let stageColor = isDay ? Color(red: 0.16, green: 0.18, blue: 0.20) : Color(white: 0.047)
+                stageColor
+                if let asset = preferences.backdrop.photoAsset {
+                    Image(asset)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
+                        .saturation(isDay ? 0.52 : 0.24)
+                        .overlay(.black.opacity(isDay ? 0.38 : 0.62))
+                        .mask {
+                            LinearGradient(stops: [
+                                .init(color: .black, location: 0),
+                                .init(color: .black.opacity(0.72), location: 0.33),
+                                .init(color: .clear, location: 0.65)
+                            ], startPoint: .top, endPoint: .bottom)
+                        }
                 }
-                LinearGradient(stops: [
-                    .init(color: .black.opacity(0.65), location: 0),
-                    .init(color: .black.opacity(0.16), location: 0.37),
-                    .init(color: .clear, location: 0.61),
-                    .init(color: .black.opacity(0.77), location: 1),
-                ], startPoint: .top, endPoint: .bottom)
+                LinearGradient(
+                    colors: [.black.opacity(0.48), .clear, .black.opacity(0.50)],
+                    startPoint: .top, endPoint: .bottom
+                )
                 GaragePrecipitation(weather: weather, wind: preferences.isManual ? nil : liveWeather?.windSpeed, foreground: false)
             }
         }
@@ -268,7 +289,7 @@ struct VehicleGarageView: View {
 private struct GarageAppearanceView: View {
     @Environment(\.dismiss) private var dismiss
     private var preferences = GaragePreferences()
-    private let swatches = [0xC7CFDA, 0xF3F0E8, 0x171B22, 0x902133, 0x244E87]
+    private let swatches = [0xAEB0B2, GaragePaint.defaultHex, 0x171B22, 0x902133, 0x244E87]
 
     var body: some View {
         NavigationStack {
@@ -279,7 +300,7 @@ private struct GarageAppearanceView: View {
                             ForEach(GarageBackdrop.allCases) { backdrop in
                                 Button { preferences.backdrop = backdrop } label: {
                                     VStack(alignment: .leading, spacing: 5) {
-                                        Image(backdrop.asset).resizable().scaledToFill()
+                                        backdropPreview(backdrop)
                                             .frame(width: 78, height: 56)
                                             .clipShape(.rect(cornerRadius: 10))
                                             .overlay {
@@ -352,6 +373,18 @@ private struct GarageAppearanceView: View {
         }
     }
 
+    @ViewBuilder private func backdropPreview(_ backdrop: GarageBackdrop) -> some View {
+        if let asset = backdrop.photoAsset {
+            Image(asset).resizable().scaledToFill()
+        } else {
+            ZStack {
+                Color(white: 0.10)
+                Image(systemName: "car.side.fill")
+                    .foregroundStyle(.white.opacity(0.88))
+            }
+        }
+    }
+
     private var paint: Binding<Color> {
         Binding {
             Color(uiColor: GaragePaint.color(preferences.paintHex))
@@ -366,6 +399,8 @@ private struct GarageAppearanceView: View {
 }
 
 enum GaragePaint {
+    static let defaultHex = 0xE6E5E2
+
     static func color(_ hex: Int) -> UIColor {
         UIColor(red: CGFloat((hex >> 16) & 255) / 255,
                 green: CGFloat((hex >> 8) & 255) / 255,

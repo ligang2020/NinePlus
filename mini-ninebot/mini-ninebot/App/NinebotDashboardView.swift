@@ -1589,70 +1589,82 @@ private struct NinebotVehicleMapView: View {
 }
 
 @MainActor
-private final class VehicleMapUserLocationProvider: NSObject, ObservableObject, CLLocationManagerDelegate {
+final class VehicleMapUserLocationProvider: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var authorizationStatus: CLAuthorizationStatus = .notDetermined
-    @Published private(set) var coordinate: CLLocationCoordinate2D?
+    @Published private(set) var location: CLLocation?
     @Published private(set) var locationVersion = 0
+    @Published private(set) var isUnavailable = false
 
     private let manager = CLLocationManager()
+    private var isMonitoring = false
 
     override init() {
         super.init()
         authorizationStatus = manager.authorizationStatus
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
-        manager.distanceFilter = 10
+        manager.distanceFilter = 5
+    }
+
+    var coordinate: CLLocationCoordinate2D? {
+        guard let fix = location?.coordinate else { return nil }
+        return mapKitCoordinate(latitude: fix.latitude, longitude: fix.longitude)
     }
 
     var isAuthorized: Bool {
         authorizationStatus == .authorizedAlways || authorizationStatus == .authorizedWhenInUse
     }
 
-    func start() {
-        guard CLLocationManager.locationServicesEnabled() else { return }
-
-        if authorizationStatus == .notDetermined {
+    func start(requestPermission: Bool = true) {
+        isMonitoring = true
+        authorizationStatus = manager.authorizationStatus
+        if authorizationStatus == .notDetermined, requestPermission {
             manager.requestWhenInUseAuthorization()
-            return
         }
-
-        guard isAuthorized else { return }
-        manager.startUpdatingLocation()
-        manager.requestLocation()
+        if isAuthorized {
+            isUnavailable = false
+            manager.startUpdatingLocation()
+        }
     }
 
     func stop() {
+        isMonitoring = false
         manager.stopUpdatingLocation()
+        location = nil
+        isUnavailable = false
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         Task { @MainActor in
             authorizationStatus = manager.authorizationStatus
-            if isAuthorized {
-                start()
+            if isMonitoring, isAuthorized {
+                manager.startUpdatingLocation()
+            } else {
+                manager.stopUpdatingLocation()
+                location = nil
             }
         }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         Task { @MainActor in
-            guard let location = locations.last(where: Self.isUsableLocation) else { return }
-            coordinate = mapKitCoordinate(
-                latitude: location.coordinate.latitude,
-                longitude: location.coordinate.longitude
-            )
+            guard isMonitoring, isAuthorized,
+                  let fix = locations.last(where: {
+                      $0.horizontalAccuracy >= 0 && abs($0.timestamp.timeIntervalSinceNow) <= 30
+                          && CLLocationCoordinate2DIsValid($0.coordinate)
+                  }) else { return }
+            isUnavailable = false
+            location = fix
             locationVersion += 1
         }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-    }
-
-    private static func isUsableLocation(_ location: CLLocation) -> Bool {
-        location.horizontalAccuracy >= 0
-            && location.horizontalAccuracy <= 200
-            && (-90...90).contains(location.coordinate.latitude)
-            && (-180...180).contains(location.coordinate.longitude)
+        Task { @MainActor in
+            if isMonitoring, location == nil {
+                isUnavailable = true
+            }
+        }
     }
 }
 
@@ -6054,42 +6066,53 @@ private struct RideListSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("行程列表")
-                        .font(.headline)
-                        .foregroundStyle(Color.teslaPrimaryText)
-                    Text("点击行程查看详情和本地轨迹")
-                        .font(.caption)
-                        .foregroundStyle(Color.teslaSecondaryText)
-                }
+                Text("行程列表")
+                    .font(.headline)
+                    .foregroundStyle(Color.teslaPrimaryText)
+                    .accessibilityAddTraits(.isHeader)
 
                 Spacer()
 
-                Text("\(records.count)")
-                    .font(.title3.monospacedDigit().weight(.semibold))
+                Text("\(records.count) 次行程")
+                    .font(.subheadline.monospacedDigit())
                     .foregroundStyle(Color.teslaSecondaryText)
             }
 
             if records.isEmpty {
                 emptyState
             } else {
-                LazyVStack(spacing: 10) {
-                    ForEach(Array(records.prefix(visibleLimit).enumerated()), id: \.element.id) { index, record in
-                        NavigationLink {
-                            NinebotRideDetailView(
-                                model: model,
-                                vehicleSN: vehicleSN,
-                                record: record,
-                                localRecord: associatedRecord(for: record)
-                            )
-                        } label: {
-                            RideRecordRow(
-                                record: record,
-                                index: index,
-                                batteryCapacityWh: snapshotCapacityWh
-                            )
+                LazyVStack(alignment: .leading, spacing: 18) {
+                    ForEach(dayGroups) { group in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(group.day?.formatted(.dateTime.month().day().weekday(.wide)) ?? "日期未知")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.teslaSecondaryText)
+                                .accessibilityAddTraits(.isHeader)
+                                .padding(.horizontal, 4)
+
+                            VStack(spacing: 0) {
+                                ForEach(group.records) { record in
+                                    if record.id != group.records.first?.id {
+                                        Divider().padding(.horizontal, 16)
+                                    }
+                                    NavigationLink {
+                                        NinebotRideDetailView(
+                                            model: model,
+                                            vehicleSN: vehicleSN,
+                                            record: record,
+                                            localRecord: associatedRecord(for: record)
+                                        )
+                                    } label: {
+                                        RideRecordRow(record: record, batteryCapacityWh: snapshotCapacityWh)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .background(Color.teslaCardBackground, in: RoundedRectangle(cornerRadius: 18))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 18).strokeBorder(Color.teslaHairline)
+                            }
                         }
-                        .buttonStyle(.plain)
                     }
 
                     if records.count > visibleLimit {
@@ -6121,6 +6144,22 @@ private struct RideListSection: View {
         .onChange(of: selectedMonth) { _ in
             visibleLimit = 30
         }
+    }
+
+    private struct DayGroup: Identifiable {
+        let day: Date?
+        let records: [NinebotRideRecord]
+
+        var id: Date? { day }
+    }
+
+    private var dayGroups: [DayGroup] {
+        let calendar = Calendar.current
+        let grouped = Dictionary(grouping: records.prefix(visibleLimit)) { record in
+            (record.startedAt ?? record.endedAt).map { calendar.startOfDay(for: $0) }
+        }
+        return grouped.map { DayGroup(day: $0.key, records: $0.value) }
+            .sorted { ($0.day ?? .distantPast) > ($1.day ?? .distantPast) }
     }
 
     @ViewBuilder
@@ -6214,71 +6253,68 @@ private struct RideListSection: View {
 
 private struct RideRecordRow: View {
     var record: NinebotRideRecord
-    var index: Int
     var batteryCapacityWh: Double?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Color.teslaGreen.opacity(0.14))
-                    Image(systemName: "road.lanes")
-                        .font(.headline.weight(.semibold))
-                        .foregroundStyle(Color.teslaGreen)
-                }
-                .frame(width: 42, height: 42)
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(formatDistance(record.mileage))
+                    .font(.title2.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(Color.teslaPrimaryText)
+                    .accessibilityLabel("里程 \(formatDistance(record.mileage))")
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(record.startedAt.map(formatRideDate) ?? "行程 \(index + 1)")
-                        .font(.headline.weight(.semibold))
-                        .foregroundStyle(Color.teslaPrimaryText)
-                        .lineLimit(1)
+                Text(timeLabel)
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(Color.teslaPrimaryText)
 
-                    HStack(spacing: 6) {
-                        Text(record.endedAt.map { "结束 \($0.formatted(.dateTime.hour().minute()))" } ?? "结束时间未知")
-                        Text("·")
-                        Text(formatDuration(record.durationMinutes))
+                if !metrics.isEmpty {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) { metricLabels }
+                        VStack(alignment: .leading, spacing: 4) { metricLabels }
                     }
-                    .font(.caption.weight(.medium))
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(Color.teslaSecondaryText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                }
-
-                Spacer()
-
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text(formatDistance(record.mileage))
-                        .font(.title3.monospacedDigit().weight(.bold))
-                        .foregroundStyle(Color.teslaPrimaryText)
-                        .lineLimit(1)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            if !metrics.isEmpty {
-                HStack(spacing: 10) {
-                    ForEach(metrics) { metric in
-                        RideMetric(title: metric.title, value: metric.value, systemImage: metric.systemImage)
-                    }
-                }
-            }
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.teslaSecondaryText)
+                .accessibilityHidden(true)
         }
-        .padding(14)
-        .background(Color.teslaCardBackground)
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.teslaHairline, lineWidth: 1)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var timeLabel: String {
+        let calendar = Calendar.current
+        if let start = record.startedAt, let end = record.endedAt {
+            let endTime = calendar.isDate(start, inSameDayAs: end)
+                ? end.formatted(date: .omitted, time: .shortened)
+                : end.formatted(date: .abbreviated, time: .shortened)
+            return "\(start.formatted(date: .omitted, time: .shortened)) – \(endTime)"
         }
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .shadow(color: Color.black.opacity(0.04), radius: 12, x: 0, y: 6)
+        if let start = record.startedAt { return "出发 \(start.formatted(date: .omitted, time: .shortened))" }
+        if let end = record.endedAt { return "到达 \(end.formatted(date: .omitted, time: .shortened))" }
+        return "时间未知"
     }
 
     private var metrics: [RideDisplayMetric] {
         [
-            recordEnergyKWh(record, capacityWh: batteryCapacityWh).map { RideDisplayMetric(title: "耗电", value: formatKWh($0), systemImage: "bolt.horizontal.fill") },
+            record.durationMinutes.map { RideDisplayMetric(title: "时长", value: formatDuration($0), systemImage: "clock") },
+            recordEnergyKWh(record, capacityWh: batteryCapacityWh).map { RideDisplayMetric(title: "耗电", value: formatKWh($0), systemImage: "bolt") },
             record.speed.map { RideDisplayMetric(title: "最高速度", value: formatSpeed($0), systemImage: "speedometer") }
         ].compactMap { $0 }
+    }
+
+    private var metricLabels: some View {
+        ForEach(metrics) { metric in
+            Label(metric.value, systemImage: metric.systemImage)
+                .accessibilityLabel("\(metric.title) \(metric.value)")
+        }
     }
 }
 

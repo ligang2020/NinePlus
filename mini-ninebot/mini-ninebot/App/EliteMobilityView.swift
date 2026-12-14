@@ -38,12 +38,8 @@ struct EliteMobilityShell: View {
                             .navigationBarTitleDisplayMode(.inline)
                             .toolbarBackground(Color.eliteBackground, for: .navigationBar)
                     }
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        EliteWeatherSummary(model: weatherModel, location: model.dashboard.primaryVehicle?.state.locationDescription)
-                            .padding(.horizontal, 16).padding(.top, 5)
-                    }
                 case .dash:
-                    NavigationStack { NinebotDashCockpitView(model: model, weatherModel: weatherModel) }
+                    NavigationStack { NinebotDashCockpitView(model: model) }
                 case .charge:
                     EliteChargeView(model: model, weatherModel: weatherModel) {
                         selectedTab = .home
@@ -64,10 +60,6 @@ struct EliteMobilityShell: View {
                             }
                             .toolbarBackground(Color.teslaPageBackground, for: .navigationBar)
                             .toolbarBackground(.visible, for: .navigationBar)
-                    }
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        EliteWeatherSummary(model: weatherModel, location: model.dashboard.primaryVehicle?.state.locationDescription)
-                            .padding(.horizontal, 16).padding(.top, 5)
                     }
                 }
             }
@@ -167,72 +159,6 @@ private enum EliteMobilityTab: CaseIterable, Hashable {
         case .charge: return "bolt.batteryblock.fill"
         case .records: return "clock.arrow.trianglehead.counterclockwise.rotate.90"
         }
-    }
-}
-
-struct EliteWeatherSummary: View {
-    @ObservedObject var model: NinebotWeatherModel
-    var location: String?
-
-    private var weather: NinebotWeather? { model.weather }
-    private var condition: TeslaWeather { weather?.condition ?? .cloudy }
-    private var isHazardous: Bool { weather?.isHazardous == true }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: condition.systemImage)
-                .symbolRenderingMode(.multicolor)
-                .font(.system(size: 23, weight: .semibold))
-                .foregroundStyle(condition.tint)
-                .frame(width: 36, height: 36)
-                .background(condition.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(location.flatMap { $0.isEmpty ? nil : $0 } ?? "车辆 GPS 天气")
-                        .font(.system(size: 12, weight: .semibold))
-                        .lineLimit(1)
-                    if let weather {
-                        Text("·")
-                        Text(weather.title)
-                            .foregroundStyle(isHazardous ? Color.eliteWarning : Color.elitePrimaryText)
-                    }
-                    if model.isLoading {
-                        ProgressView().controlSize(.mini)
-                    }
-                }
-                .foregroundStyle(Color.elitePrimaryText)
-
-                if let weather {
-                    Text("\(weather.temperature.formatted(.number.precision(.fractionLength(0))))°C · 风速 \(weather.windSpeed.formatted(.number.precision(.fractionLength(0)))) km/h · \(model.message ?? "Open-Meteo")")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Color.eliteSecondaryText)
-                        .lineLimit(1)
-                } else {
-                    Text(model.message ?? "同步车辆定位后获取实时天气")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Color.eliteSecondaryText)
-                        .lineLimit(1)
-                }
-            }
-
-            Spacer(minLength: 0)
-
-            if isHazardous {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Color.eliteWarning)
-                    .accessibilityLabel("恶劣天气提醒")
-            }
-        }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
-        .background(Color.eliteSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(isHazardous ? Color.eliteWarning.opacity(0.38) : Color.eliteOutline, lineWidth: 1)
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 

@@ -81,17 +81,22 @@ struct HighlandMesh {
                 material.diffuse.mipFilter = .linear
 
                 if source.alphaMode == "BLEND" {
-                    material.diffuse.contents = UIColor(red: 0.035, green: 0.063, blue: 0.091, alpha: 1)
-                    material.metalness.contents = 0.5
-                    material.roughness.contents = 0.12
+                    material.diffuse.contents = UIColor(red: 0.021, green: 0.025, blue: 0.029, alpha: 1)
+                    material.metalness.contents = 0.04
+                    material.roughness.contents = 0.22
                 }
                 if part.material == 10 {
-                    material.diffuse.contents = UIColor(red: 0.36, green: 0.037, blue: 0.055, alpha: 1)
-                    material.metalness.contents = 0.58
+                    material.diffuse.contents = GaragePaint.color(GaragePaint.defaultHex)
+                    material.metalness.contents = 0.08
+                    material.roughness.contents = 0.41
+                    material.clearCoat.contents = 0.37
+                    material.clearCoatRoughness.contents = 0.29
                     paint.append(material)
                 }
                 if isLamp {
-                    material.diffuse.contents = UIColor(red: 0.68, green: 0.8, blue: 0.88, alpha: 1)
+                    material.diffuse.contents = UIColor(red: 0.10, green: 0.11, blue: 0.12, alpha: 1)
+                    material.metalness.contents = 0.18
+                    material.roughness.contents = 0.31
                     material.emission.contents = UIColor(red: 0.74, green: 0.9, blue: 1, alpha: 1)
                     material.emission.intensity = 0
                     lamps.append(material)

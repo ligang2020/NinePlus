@@ -9,9 +9,9 @@ on:
         default: true
         type: boolean
       release_tag:
-        description: "Release tag (must match the app version; default: v57)"
+        description: "Release tag (must match the app version; default: v58)"
         required: false
-        default: v57
+        default: v58
         type: string
       runner:
         description: GitHub-hosted macOS build runner

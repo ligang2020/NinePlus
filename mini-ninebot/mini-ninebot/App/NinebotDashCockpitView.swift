@@ -5,10 +5,16 @@ import UIKit
 /// Existing cloud telemetry remains the data source; the community project is linked below.
 struct NinebotDashCockpitView: View {
     @ObservedObject var model: NinebotViewModel
-    @ObservedObject var weatherModel: NinebotWeatherModel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedTheme = 0
 
-    private let accents: [Color] = [Color(red: 0.30, green: 0.83, blue: 1), Color(red: 1, green: 0.69, blue: 0.25), Color(red: 0.59, green: 0.94, blue: 0.68)]
+    private var accents: [Color] {
+        if colorScheme == .dark {
+            return [Color(red: 0.30, green: 0.83, blue: 1), Color(red: 1, green: 0.69, blue: 0.25), Color(red: 0.59, green: 0.94, blue: 0.68)]
+        }
+        return [Color(red: 0.03, green: 0.36, blue: 0.65), Color(red: 0.54, green: 0.30, blue: 0.02), Color(red: 0.07, green: 0.39, blue: 0.25)]
+    }
     private var snapshot: NinebotVehicleSnapshot? { model.dashboard.primaryVehicle }
     private var state: NinebotVehicleState? { snapshot?.state }
     private var speed: Double { state?.currentSpeedKmh ?? 0 }
@@ -37,11 +43,6 @@ struct NinebotDashCockpitView: View {
         }
         .background(Color.eliteBackground)
         .refreshable { await model.refreshDashboard() }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            EliteWeatherSummary(model: weatherModel, location: state?.locationDescription)
-                .padding(.horizontal, 16)
-                .padding(.top, 5)
-        }
         .navigationTitle("骑行仪表")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -49,7 +50,7 @@ struct NinebotDashCockpitView: View {
     private var header: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(snapshot?.vehicle.name ?? "车辆仪表").font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                Text(snapshot?.vehicle.name ?? "车辆仪表").font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Color.elitePrimaryText)
                 Text(state == nil ? "等待车辆同步" : "车况数据来自车辆云端").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.eliteSecondaryText)
             }
             Spacer(minLength: 8)
@@ -68,20 +69,20 @@ struct NinebotDashCockpitView: View {
     private var speedometer: some View {
         VStack(spacing: 0) {
             GeometryReader { proxy in
-                let diameter = min(proxy.size.width - 28, 272)
+                let diameter = max(1, min(proxy.size.width - 28, 272))
                 ZStack {
                     Circle()
                         .fill(RadialGradient(colors: [accent.opacity(0.10), .clear], center: .center, startRadius: diameter * 0.24, endRadius: diameter * 0.76))
                         .frame(width: diameter, height: diameter)
-                    Circle().stroke(Color.white.opacity(0.06), lineWidth: 16).frame(width: diameter * 0.73, height: diameter * 0.73)
+                    Circle().stroke(Color.eliteTrack, lineWidth: 16).frame(width: diameter * 0.73, height: diameter * 0.73)
                     Circle()
-                        .trim(from: 0, to: min(speed / 80, 1) * 0.76)
-                        .stroke(AngularGradient(colors: [accent.opacity(0.30), accent, Color.white.opacity(0.9)], center: .center, startAngle: .degrees(-224), endAngle: .degrees(49)), style: StrokeStyle(lineWidth: 16, lineCap: .round))
+                        .trim(from: 0, to: min(max(speed / 80, 0), 1) * 0.76)
+                        .stroke(AngularGradient(colors: [accent.opacity(0.30), accent, accent], center: .center, startAngle: .degrees(-224), endAngle: .degrees(49)), style: StrokeStyle(lineWidth: 16, lineCap: .round))
                         .frame(width: diameter * 0.73, height: diameter * 0.73)
                         .rotationEffect(.degrees(-47))
                         .shadow(color: accent.opacity(0.38), radius: 13)
                     ForEach(0..<9, id: \.self) { tick in
-                        Capsule().fill(Color.white.opacity(tick < Int(speed / 10) ? 0.78 : 0.23))
+                        Capsule().fill(Color.elitePrimaryText.opacity(speed >= Double(tick + 1) * 10 ? 0.78 : 0.38))
                             .frame(width: tick % 2 == 0 ? 2 : 1, height: tick % 2 == 0 ? 9 : 5)
                             .offset(y: -diameter * 0.397)
                             .rotationEffect(.degrees(Double(tick) * 30 - 133))
@@ -91,7 +92,7 @@ struct NinebotDashCockpitView: View {
                         Text(state?.currentSpeedKmh.map { $0.formatted(.number.precision(.fractionLength(0))) } ?? "—")
                             .font(.system(size: diameter * 0.24, weight: .medium, design: .rounded))
                             .monospacedDigit().contentTransition(.numericText())
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color.elitePrimaryText)
                             .minimumScaleFactor(0.65)
                         Text("KM / H").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(2.5).foregroundStyle(Color.eliteSecondaryText)
                     }
@@ -104,14 +105,14 @@ struct NinebotDashCockpitView: View {
         }
         .frame(maxWidth: .infinity)
         .eliteCard(cornerRadius: 28)
-        .animation(.easeOut(duration: 0.22), value: speed)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: speed)
     }
 
     private func metric(title: String, value: String, icon: String) -> some View {
         VStack(alignment: .leading, spacing: 13) {
             Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(accent)
             Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.eliteSecondaryText)
-            Text(value).font(.system(size: 17, weight: .bold, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(.white)
+            Text(value).font(.system(size: 17, weight: .bold, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(Color.elitePrimaryText)
         }
         .frame(maxWidth: .infinity, minHeight: 94, alignment: .leading)
         .padding(15)
@@ -122,7 +123,7 @@ struct NinebotDashCockpitView: View {
         HStack(spacing: 13) {
             Image(systemName: "location.north.circle.fill").font(.system(size: 33, weight: .medium)).foregroundStyle(accent)
             VStack(alignment: .leading, spacing: 4) {
-                Text(state?.locationDescription ?? "车辆位置").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                Text(state?.locationDescription ?? "车辆位置").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.elitePrimaryText).lineLimit(1)
                 Text(state.map { "最近同步 · \($0.updatedAt.formatted(date: .omitted, time: .shortened))" } ?? "刷新后同步车辆位置")
                     .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.eliteSecondaryText)
             }
@@ -154,7 +155,7 @@ struct NinebotDashCockpitView: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("仪表灵感来自 NinebotDash").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.eliteSecondaryText)
-                Text("打开 zyfzsi / NinebotDash 项目").font(.system(size: 10, weight: .regular)).foregroundStyle(Color.eliteSecondaryText.opacity(0.7))
+                Text("打开 zyfzsi / NinebotDash 项目").font(.system(size: 10, weight: .regular)).foregroundStyle(Color.eliteSecondaryText)
             }
             Spacer(minLength: 0)
             Button {

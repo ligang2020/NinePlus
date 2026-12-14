@@ -1,11 +1,11 @@
 import CoreLocation
 import MapKit
 import SwiftUI
+import UIKit
 
 /// Vehicle location and security status for the Map tab.
 struct NinebotSecurityView: View {
     @ObservedObject var model: NinebotViewModel
-    @State private var cameraPosition: MapCameraPosition = .automatic
 
     private var snapshot: NinebotVehicleSnapshot? {
         model.dashboard.primaryVehicle
@@ -14,23 +14,16 @@ struct NinebotSecurityView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if let snapshot {
-                    if let coordinate = securityCoordinate(for: snapshot.state) {
-                        SecurityLocationCard(
-                            snapshot: snapshot,
-                            address: model.resolvedAddressText(for: snapshot),
-                            coordinate: coordinate,
-                            cameraPosition: $cameraPosition
-                        )
-                    } else {
-                        SecurityEmptyLocationCard()
-                    }
+                SecurityLocationCard(
+                    vehicleName: snapshot?.vehicle.name,
+                    address: snapshot.flatMap { model.resolvedAddressText(for: $0) },
+                    vehicleCoordinate: snapshot.flatMap { securityCoordinate(for: $0.state) }
+                )
 
+                if let snapshot {
                     SecurityStatusCard(snapshot: snapshot) {
                         Task { await model.refreshDashboard() }
                     }
-                } else {
-                    SecurityEmptyLocationCard(message: "登录并刷新车况后，这里会显示车辆的实时位置。")
                 }
 
                 SecurityGuidanceCard()
@@ -122,62 +115,185 @@ private struct SecurityMetric: View {
 }
 
 private struct SecurityLocationCard: View {
-    var snapshot: NinebotVehicleSnapshot
+    var vehicleName: String?
     var address: String?
-    var coordinate: CLLocationCoordinate2D
-    @Binding var cameraPosition: MapCameraPosition
+    var vehicleCoordinate: CLLocationCoordinate2D?
+
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StateObject private var phoneLocation = VehicleMapUserLocationProvider()
+    @State private var camera: MapCameraPosition = .automatic
+    @State private var isFollowingPhone = false
+
+    private static let defaultSpan = MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("车辆当前位置")
-                        .font(.headline.weight(.semibold))
-                    Text(addressText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("车辆当前位置")
+                    .font(.headline.weight(.semibold))
+                Text(addressText)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+
+            Map(position: $camera) {
+                if let vehicleCoordinate {
+                    Marker(vehicleName ?? "车辆", systemImage: "scooter", coordinate: vehicleCoordinate)
+                        .tint(Color.elitePrimary)
                 }
-                Spacer()
-                Image(systemName: "location.fill")
-                    .foregroundStyle(Color.teslaGreen)
+                if let coordinate = phoneLocation.coordinate {
+                    Annotation("我的位置", coordinate: coordinate) {
+                        Circle()
+                            .fill(.blue)
+                            .padding(3)
+                            .background(.white, in: .circle)
+                            .padding(5)
+                            .background(.blue.opacity(0.23), in: .circle)
+                            .frame(width: 27, height: 27)
+                            .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+                    }
+                    .annotationTitles(.hidden)
+                }
+            }
+            .frame(height: 292)
+            .clipShape(.rect(cornerRadius: 18))
+            .onChange(of: camera.positionedByUser) { _, movedByUser in
+                if movedByUser { isFollowingPhone = false }
+            }
+            .overlay(alignment: .topTrailing) {
+                if let vehicleCoordinate {
+                    Button {
+                        isFollowingPhone = false
+                        moveCamera(to: vehicleCoordinate)
+                    } label: {
+                        Image(systemName: "scooter")
+                            .font(.headline)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .background(.regularMaterial, in: .circle)
+                    .padding(10)
+                    .accessibilityLabel("回到车辆位置")
+                }
             }
 
-            Map(position: $cameraPosition) {
-                Marker(snapshot.vehicle.name, systemImage: "scooter", coordinate: coordinate)
-                    .tint(Color.teslaGreen)
-            }
-            .frame(height: 220)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-
-            HStack(spacing: 8) {
-                SecurityCoordinatePill(title: "纬度", value: securityCoordinateText(coordinate.latitude))
-                SecurityCoordinatePill(title: "经度", value: securityCoordinateText(coordinate.longitude))
+            if let vehicleCoordinate {
+                HStack(spacing: 8) {
+                    SecurityCoordinatePill(title: "车辆纬度", value: securityCoordinateText(vehicleCoordinate.latitude))
+                    SecurityCoordinatePill(title: "车辆经度", value: securityCoordinateText(vehicleCoordinate.longitude))
+                }
             }
 
-            Button {
-                let placemark = MKPlacemark(coordinate: coordinate)
-                let item = MKMapItem(placemark: placemark)
-                item.name = snapshot.vehicle.name
-                item.openInMaps()
-            } label: {
-                Label("在 Apple 地图中查看", systemImage: "map.fill")
+            HStack {
+                Label("我的位置", systemImage: "location.circle.fill")
                     .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
+                Spacer(minLength: 8)
+                Button(action: toggleFollow) {
+                    Label(followButtonTitle, systemImage: isFollowingPhone ? "location.fill" : "location")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.bordered)
+                .tint(Color.elitePrimaryLight)
+                .accessibilityAddTraits(isFollowingPhone ? .isSelected : [])
             }
-            .buttonStyle(.bordered)
-            .tint(Color.teslaGreen)
+
+            if let coordinate = phoneLocation.location?.coordinate {
+                HStack(spacing: 8) {
+                    SecurityCoordinatePill(title: "手机纬度", value: securityCoordinateText(coordinate.latitude))
+                    SecurityCoordinatePill(title: "手机经度", value: securityCoordinateText(coordinate.longitude))
+                }
+            } else if phoneLocation.authorizationStatus == .denied || phoneLocation.authorizationStatus == .restricted {
+                Text("定位权限未开启，请在系统设置中允许 NinePlus 使用位置。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else if isFollowingPhone {
+                Text(phoneLocation.isUnavailable ? "暂时无法获取手机位置，正在等待定位信号。" : "正在获取手机 GPS 坐标…")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            if let vehicleCoordinate {
+                Button {
+                    let item = MKMapItem(placemark: MKPlacemark(coordinate: vehicleCoordinate))
+                    item.name = vehicleName
+                    item.openInMaps()
+                } label: {
+                    Label("在 Apple 地图中查看车辆", systemImage: "map.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .tint(Color.elitePrimaryLight)
+            }
         }
         .padding(16)
         .ninePlusCard(cornerRadius: 24)
         .onAppear {
-            cameraPosition = .region(MKCoordinateRegion(center: coordinate, span: MKCoordinateSpan(latitudeDelta: 0.012, longitudeDelta: 0.012)))
+            if let vehicleCoordinate { camera = .region(region(at: vehicleCoordinate)) }
+            updateLocationMonitoring()
         }
+        .onDisappear { phoneLocation.stop() }
+        .onChange(of: scenePhase) { updateLocationMonitoring() }
+        .onChange(of: phoneLocation.locationVersion) {
+            if isFollowingPhone, let coordinate = phoneLocation.coordinate {
+                moveCamera(to: coordinate)
+            }
+        }
+        .onChange(of: phoneLocation.authorizationStatus) { _, status in
+            if status == .denied || status == .restricted { isFollowingPhone = false }
+        }
+        .onChange(of: vehicleCoordinate?.latitude) { refreshVehicleCamera() }
+        .onChange(of: vehicleCoordinate?.longitude) { refreshVehicleCamera() }
     }
 
     private var addressText: String {
+        if vehicleCoordinate == nil { return "暂未收到车辆 GPS 坐标" }
         let value = address?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return value.isEmpty ? "实时坐标已返回" : value
+        return value.isEmpty ? "已获取车辆 GPS 坐标" : value
+    }
+
+    private var followButtonTitle: String {
+        switch phoneLocation.authorizationStatus {
+        case .denied: "定位设置"
+        case .restricted: "定位受限"
+        default: isFollowingPhone ? "停止跟随" : "跟随手机"
+        }
+    }
+
+    private func toggleFollow() {
+        if phoneLocation.authorizationStatus == .denied || phoneLocation.authorizationStatus == .restricted {
+            if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
+            return
+        }
+        isFollowingPhone.toggle()
+        guard isFollowingPhone else { return }
+        phoneLocation.start()
+        if let coordinate = phoneLocation.coordinate { moveCamera(to: coordinate) }
+    }
+
+    private func updateLocationMonitoring() {
+        if scenePhase == .active { phoneLocation.start(requestPermission: false) }
+        else { phoneLocation.stop() }
+    }
+
+    private func refreshVehicleCamera() {
+        if !isFollowingPhone, !camera.positionedByUser, let vehicleCoordinate {
+            moveCamera(to: vehicleCoordinate)
+        }
+    }
+
+    private func region(at coordinate: CLLocationCoordinate2D) -> MKCoordinateRegion {
+        MKCoordinateRegion(center: coordinate, span: Self.defaultSpan)
+    }
+
+    private func moveCamera(to coordinate: CLLocationCoordinate2D) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.26)) {
+            camera = .region(region(at: coordinate))
+        }
     }
 }
 
@@ -193,23 +309,6 @@ private struct SecurityCoordinatePill: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .background(Color.teslaControlBackground, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-    }
-}
-
-private struct SecurityEmptyLocationCard: View {
-    var message: String = "接口暂未返回车辆坐标，刷新后会自动补齐定位信息。"
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("车辆位置", systemImage: "location.slash")
-                .font(.headline.weight(.semibold))
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
-        .ninePlusCard(cornerRadius: 24)
     }
 }
 

@@ -32,7 +32,7 @@
 		<true/>
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>用于记录骑行轨迹、实时速度和加速 G 值，并在车辆没有位置时获取天气信息。</string>
+	<string>用于在地图上显示并跟随手机位置，以及记录骑行轨迹、实时速度和加速 G 值。</string>
 	<key>NSSiriUsageDescription</key>
 	<string>用于通过 Siri 和快捷指令刷新车况、查询电量、查询位置、寻车铃、开座桶、上电和熄火。</string>
 	<key>NSSupportsLiveActivities</key>

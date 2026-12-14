@@ -51,8 +51,8 @@ struct TeslaModel3SceneView: UIViewRepresentable {
     var weather: TeslaWeather?
     var isDay: Bool = true
     var entranceID: String? = nil
-    var backdrop: GarageBackdrop = .road
-    var paintHex: Int = 0xC7CFDA
+    var backdrop: GarageBackdrop = .studio
+    var paintHex: Int = GaragePaint.defaultHex
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -87,7 +87,10 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         private let rig = SCNNode()
         private let target = SCNNode()
         private let turntable = SCNNode()
+        private let floor = SCNMaterial()
         private let contact = SCNNode()
+        private static let asphaltTexture = UIImage(named: "GarageAsphalt")
+        private static let snowTexture = UIImage(named: "GarageSnow")
         private var allowsMomentum = true
         private var heading: CGFloat = 0
         private var lastPaintHex: Int?
@@ -111,51 +114,92 @@ struct TeslaModel3SceneView: UIViewRepresentable {
 
         override init() {
             super.init()
-            scene.lightingEnvironment.contents = Self.studioEnvironment(tint: GarageBackdrop.road.reflectionTint)
-            scene.lightingEnvironment.intensity = 0.9
+            scene.lightingEnvironment.contents = Self.studioEnvironment(tint: GarageBackdrop.studio.reflectionTint, isDay: false)
+            scene.lightingEnvironment.intensity = 0.36
             scene.background.contents = UIColor.clear
             scene.rootNode.addChildNode(rig)
             rig.addChildNode(turntable)
             if let mesh { turntable.addChildNode(mesh.car) }
 
-            target.position = SCNVector3(0, 0.58, 0)
+            target.position = SCNVector3(0, 0.35, 0)
             scene.rootNode.addChildNode(target)
             camera.camera = SCNCamera()
-            camera.camera?.fieldOfView = 42
+            camera.camera?.fieldOfView = 38
             camera.camera?.projectionDirection = .horizontal
             camera.camera?.wantsHDR = true
-            camera.camera?.bloomIntensity = 0.32
-            camera.camera?.bloomThreshold = 0.9
-            camera.position = SCNVector3(4.35, 1.72, 5.25)
+            camera.camera?.bloomIntensity = 0.08
+            camera.camera?.bloomThreshold = 1.25
+            camera.position = SCNVector3(5.55, 2.95, 6.25)
             let lookAt = SCNLookAtConstraint(target: target)
             lookAt.isGimbalLockEnabled = true
             camera.constraints = [lookAt]
             scene.rootNode.addChildNode(camera)
 
-            let shadow = SCNPlane(width: 5.6, height: 2.9)
+            let ground = SCNPlane(width: 16, height: 13)
+            floor.lightingModel = .physicallyBased
+            floor.diffuse.contents = Self.asphaltTexture
+            floor.diffuse.mipFilter = .linear
+            floor.metalness.contents = 0.0
+            floor.roughness.contents = 0.89
+            floor.blendMode = .alpha
+            floor.writesToDepthBuffer = false
+            ground.firstMaterial = floor
+            let groundNode = SCNNode(geometry: ground)
+            groundNode.eulerAngles.x = -.pi / 2
+            groundNode.position.y = -0.017
+            groundNode.renderingOrder = -30
+            groundNode.castsShadow = false
+            scene.rootNode.addChildNode(groundNode)
+
+            // Layer chassis and tyre contact shadows on the same plane as the asphalt.
             let shadowMaterial = SCNMaterial()
             shadowMaterial.lightingModel = .constant
             shadowMaterial.diffuse.contents = Self.contactShadow()
             shadowMaterial.blendMode = .alpha
             shadowMaterial.writesToDepthBuffer = false
-            shadow.materials = [shadowMaterial]
+            let shadow = SCNPlane(width: 5.5, height: 2.9)
+            shadow.firstMaterial = shadowMaterial
             contact.geometry = shadow
             contact.eulerAngles.x = -.pi / 2
-            contact.position.y = 0.006
-            contact.renderingOrder = -10
+            contact.position.y = -0.012
+            contact.renderingOrder = -20
+            contact.castsShadow = false
             turntable.addChildNode(contact)
+            for wheel in mesh?.wheels ?? [] {
+                let tirePatch = SCNPlane(width: 0.96, height: 0.62)
+                tirePatch.firstMaterial = shadowMaterial
+                let patch = SCNNode(geometry: tirePatch)
+                patch.position = SCNVector3(wheel.position.x, -0.010, wheel.position.z)
+                patch.eulerAngles.x = -.pi / 2
+                patch.castsShadow = false
+                patch.renderingOrder = -15
+                turntable.addChildNode(patch)
+            }
 
-            key.type = .directional
+            key.type = .spot
+            key.spotInnerAngle = 44
+            key.spotOuterAngle = 85
+            key.attenuationStartDistance = 5
+            key.attenuationEndDistance = 13.5
+            key.castsShadow = true
+            key.shadowMode = .forward
+            key.shadowColor = UIColor.black.withAlphaComponent(0.62)
+            key.shadowMapSize = CGSize(width: 1024, height: 1024)
+            key.shadowSampleCount = 8
+            key.shadowRadius = 3
+            key.zNear = 0.8
+            key.zFar = 17
             let keyNode = SCNNode()
             keyNode.light = key
-            keyNode.eulerAngles = SCNVector3(-0.95, 0.62, 0)
+            keyNode.position = SCNVector3(1.5, 5.9, -3.1)
+            keyNode.look(at: SCNVector3(-0.3, 0, 0))
             scene.rootNode.addChildNode(keyNode)
 
             fill.type = .directional
-            fill.color = UIColor(red: 0.52, green: 0.77, blue: 1, alpha: 1)
+            fill.color = UIColor(white: 0.95, alpha: 1)
             let fillNode = SCNNode()
             fillNode.light = fill
-            fillNode.eulerAngles = SCNVector3(-0.45, -2.5, 0)
+            fillNode.eulerAngles = SCNVector3(-0.46, -2.48, 0)
             scene.rootNode.addChildNode(fillNode)
 
             for z: Float in [-0.66, 0.66] {
@@ -165,7 +209,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 light.spotOuterAngle = 38
                 light.attenuationStartDistance = 0.1
                 light.attenuationEndDistance = 6
-                light.color = UIColor(red: 0.74, green: 0.89, blue: 1, alpha: 1)
+                light.color = UIColor(red: 0.91, green: 0.95, blue: 1, alpha: 1)
                 let node = SCNNode()
                 node.light = light
                 node.position = SCNVector3(2.29, 0.62, z)
@@ -192,6 +236,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 band.firstMaterial = material
                 let node = SCNNode(geometry: band)
                 node.position.y = 0.014
+                node.castsShadow = false
                 scene.rootNode.addChildNode(node)
                 rings.append(node)
             }
@@ -209,21 +254,25 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             if lastAppearance != appearance {
                 let previous = lastAppearance
                 lastAppearance = appearance
-                let clear = weather == .clear || weather == nil
-                key.intensity = isDay ? (clear ? 1020 : 720) : 380
-                key.color = clear && isDay ? backdrop.reflectionTint : UIColor(red: 0.82, green: 0.89, blue: 1, alpha: 1)
-                fill.intensity = isDay ? 460 : 580
-                scene.lightingEnvironment.intensity = isDay ? (clear ? 0.92 : 0.74) : 0.60
-                contact.opacity = clear ? 0.92 : 0.67
+                let wet = weather?.isWet == true
+                let snowy = weather == .snow || weather == .blizzard
+                floor.diffuse.contents = snowy ? Self.snowTexture : Self.asphaltTexture
+                floor.roughness.contents = wet ? 0.42 : 0.89
+                floor.metalness.contents = wet ? 0.08 : 0.0
+                floor.diffuse.intensity = wet ? 0.79 : 1.0
+                key.intensity = isDay ? 1550 : 1120
+                key.color = UIColor(red: 1, green: 0.99, blue: 0.96, alpha: 1)
+                fill.intensity = isDay ? 370 : 240
+                scene.lightingEnvironment.intensity = isDay ? 0.53 : 0.40
+                contact.opacity = 0.93
                 if previous?.backdrop != backdrop || previous?.isDay != isDay {
-                    let tint = isDay ? backdrop.reflectionTint : UIColor(red: 0.50, green: 0.64, blue: 0.92, alpha: 1)
-                    scene.lightingEnvironment.contents = Self.studioEnvironment(tint: tint)
+                    scene.lightingEnvironment.contents = Self.studioEnvironment(tint: backdrop.reflectionTint, isDay: isDay)
                 }
-                mesh?.paint.forEach { $0.roughness.contents = weather?.isWet == true ? 0.14 : 0.23 }
-                let headlightsOn = driving || !isDay
-                let headlightEmission = headlightsOn ? 1.65 : 0.04
+                mesh?.paint.forEach { $0.roughness.contents = wet ? 0.33 : 0.41 }
+                // The parked car in the reference uses dark lenses. Lamps illuminate while riding.
+                let headlightEmission = driving ? 1.15 : 0.0
                 mesh?.lamps.forEach { $0.emission.intensity = headlightEmission }
-                spotlights.forEach { $0.intensity = headlightsOn ? 1250 : 0 }
+                spotlights.forEach { $0.intensity = driving ? 720 : 0 }
                 charge.intensity = charging ? 150 : 0
                 if previous?.charging != charging || previous?.motion != motion {
                     setChargeAnimation(charging: charging, motion: motion)
@@ -237,7 +286,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 turntable.eulerAngles.y = 0
                 rig.removeAction(forKey: "arrival")
                 if motion {
-                    let distance = 4.8
+                    let distance = 3.7
                     let duration = 1.2
                     rig.position = SCNVector3(-distance, 0, 0)
                     let approach = SCNAction.move(to: SCNVector3Zero, duration: duration)
@@ -391,16 +440,24 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             }
         }
 
-        private static func studioEnvironment(tint: UIColor) -> UIImage {
+        private static func studioEnvironment(tint: UIColor, isDay: Bool) -> UIImage {
             let size = CGSize(width: 512, height: 256)
-            return UIGraphicsImageRenderer(size: size).image { context in
-                UIColor(red: 0.15, green: 0.19, blue: 0.26, alpha: 1).setFill()
-                context.fill(CGRect(origin: .zero, size: size))
-                UIColor(white: 0.92, alpha: 1).setFill()
-                context.fill(CGRect(x: 35, y: 38, width: 240, height: 20))
-                context.fill(CGRect(x: 354, y: 100, width: 116, height: 8))
-                tint.withAlphaComponent(0.78).setFill()
-                context.fill(CGRect(x: 45, y: 98, width: 138, height: 40))
+            return UIGraphicsImageRenderer(size: size).image { renderer in
+                let context = renderer.cgContext
+                let space = CGColorSpaceCreateDeviceRGB()
+                let sky = UIColor(white: isDay ? 0.45 : 0.35, alpha: 1)
+                let horizon = UIColor(white: isDay ? 0.31 : 0.23, alpha: 1)
+                let ground = UIColor(white: isDay ? 0.15 : 0.10, alpha: 1)
+                if let gradient = CGGradient(colorsSpace: space, colors: [sky.cgColor, horizon.cgColor, ground.cgColor] as CFArray, locations: [0, 0.50, 1]) {
+                    context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
+                }
+                let key = UIColor(white: 0.80, alpha: 0.84)
+                if let softbox = CGGradient(colorsSpace: space, colors: [key.cgColor, UIColor.clear.cgColor] as CFArray, locations: [0.06, 1]) {
+                    context.drawRadialGradient(softbox, startCenter: CGPoint(x: 140, y: 70), startRadius: 14, endCenter: CGPoint(x: 140, y: 70), endRadius: 115, options: [])
+                }
+                if let edge = CGGradient(colorsSpace: space, colors: [tint.withAlphaComponent(0.26).cgColor, UIColor.clear.cgColor] as CFArray, locations: [0, 1]) {
+                    context.drawRadialGradient(edge, startCenter: CGPoint(x: 405, y: 113), startRadius: 0, endCenter: CGPoint(x: 405, y: 113), endRadius: 79, options: [])
+                }
             }
         }
     }
