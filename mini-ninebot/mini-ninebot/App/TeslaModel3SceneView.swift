@@ -129,18 +129,18 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             camera.camera?.wantsHDR = true
             camera.camera?.bloomIntensity = 0.08
             camera.camera?.bloomThreshold = 1.25
-            camera.position = SCNVector3(5.55, 2.95, 6.25)
+            camera.position = SCNVector3(5.85, 3.25, -6.0)
             let lookAt = SCNLookAtConstraint(target: target)
             lookAt.isGimbalLockEnabled = true
             camera.constraints = [lookAt]
             scene.rootNode.addChildNode(camera)
 
-            let ground = SCNPlane(width: 16, height: 13)
-            floor.lightingModel = .physicallyBased
+            let ground = SCNPlane(width: 12, height: 11)
+            // The matte texture includes a soft falloff to blend into the SwiftUI backdrop.
+            // Contact planes below handle grounding without highlights around the faded edge.
+            floor.lightingModel = .constant
             floor.diffuse.contents = Self.asphaltTexture
             floor.diffuse.mipFilter = .linear
-            floor.metalness.contents = 0.0
-            floor.roughness.contents = 0.89
             floor.blendMode = .alpha
             floor.writesToDepthBuffer = false
             ground.firstMaterial = floor
@@ -186,12 +186,12 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             key.shadowColor = UIColor.black.withAlphaComponent(0.62)
             key.shadowMapSize = CGSize(width: 1024, height: 1024)
             key.shadowSampleCount = 8
-            key.shadowRadius = 3
+            key.shadowRadius = 5
             key.zNear = 0.8
             key.zFar = 17
             let keyNode = SCNNode()
             keyNode.light = key
-            keyNode.position = SCNVector3(1.5, 5.9, -3.1)
+            keyNode.position = SCNVector3(0.7, 6.0, -4.5)
             keyNode.look(at: SCNVector3(-0.3, 0, 0))
             scene.rootNode.addChildNode(keyNode)
 
@@ -199,7 +199,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             fill.color = UIColor(white: 0.95, alpha: 1)
             let fillNode = SCNNode()
             fillNode.light = fill
-            fillNode.eulerAngles = SCNVector3(-0.46, -2.48, 0)
+            fillNode.eulerAngles = SCNVector3(-0.53, 2.25, 0)
             scene.rootNode.addChildNode(fillNode)
 
             for z: Float in [-0.66, 0.66] {
@@ -236,6 +236,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 band.firstMaterial = material
                 let node = SCNNode(geometry: band)
                 node.position.y = 0.014
+                node.opacity = 0
                 node.castsShadow = false
                 scene.rootNode.addChildNode(node)
                 rings.append(node)
@@ -257,18 +258,19 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 let wet = weather?.isWet == true
                 let snowy = weather == .snow || weather == .blizzard
                 floor.diffuse.contents = snowy ? Self.snowTexture : Self.asphaltTexture
-                floor.roughness.contents = wet ? 0.42 : 0.89
-                floor.metalness.contents = wet ? 0.08 : 0.0
-                floor.diffuse.intensity = wet ? 0.79 : 1.0
-                key.intensity = isDay ? 1550 : 1120
+                floor.diffuse.intensity = wet ? 0.66 : 0.83
+                key.intensity = isDay ? 790 : 510
                 key.color = UIColor(red: 1, green: 0.99, blue: 0.96, alpha: 1)
-                fill.intensity = isDay ? 370 : 240
-                scene.lightingEnvironment.intensity = isDay ? 0.53 : 0.40
+                fill.intensity = isDay ? 290 : 215
+                scene.lightingEnvironment.intensity = isDay ? 0.42 : 0.30
                 contact.opacity = 0.93
                 if previous?.backdrop != backdrop || previous?.isDay != isDay {
                     scene.lightingEnvironment.contents = Self.studioEnvironment(tint: backdrop.reflectionTint, isDay: isDay)
                 }
-                mesh?.paint.forEach { $0.roughness.contents = wet ? 0.33 : 0.41 }
+                for material in mesh?.paint ?? [] {
+                    material.roughness.contents = wet ? 0.37 : 0.47
+                    material.diffuse.intensity = isDay ? 0.72 : 0.49
+                }
                 // The parked car in the reference uses dark lenses. Lamps illuminate while riding.
                 let headlightEmission = driving ? 1.15 : 0.0
                 mesh?.lamps.forEach { $0.emission.intensity = headlightEmission }

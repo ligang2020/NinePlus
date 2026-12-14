@@ -85,13 +85,17 @@ struct HighlandMesh {
                     material.metalness.contents = 0.04
                     material.roughness.contents = 0.22
                 }
-                if part.material == 10 {
+                // The exterior panels use material 9. Material 10 is used by the badges.
+                if part.material == 9 {
                     material.diffuse.contents = GaragePaint.color(GaragePaint.defaultHex)
                     material.metalness.contents = 0.08
                     material.roughness.contents = 0.41
-                    material.clearCoat.contents = 0.37
-                    material.clearCoatRoughness.contents = 0.29
+                    material.clearCoat.contents = 0.18
+                    material.clearCoatRoughness.contents = 0.36
                     paint.append(material)
+                }
+                if part.material == 10 {
+                    material.diffuse.contents = UIColor(white: 0.49, alpha: 1)
                 }
                 if isLamp {
                     material.diffuse.contents = UIColor(red: 0.10, green: 0.11, blue: 0.12, alpha: 1)
