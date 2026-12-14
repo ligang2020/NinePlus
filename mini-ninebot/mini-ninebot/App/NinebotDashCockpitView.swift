@@ -21,7 +21,7 @@ struct NinebotDashCockpitView: View {
     private var accent: Color { accents[selectedTheme] }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
+        ScrollView {
             VStack(spacing: 16) {
                 header
                 speedometer
@@ -39,7 +39,7 @@ struct NinebotDashCockpitView: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 14)
-            .padding(.bottom, 30)
+            .padding(.bottom, 22)
         }
         .background(Color.eliteBackground)
         .refreshable { await model.refreshDashboard() }

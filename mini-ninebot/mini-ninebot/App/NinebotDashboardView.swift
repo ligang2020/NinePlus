@@ -1734,11 +1734,8 @@ private struct NinebotTripsView: View {
                 .buttonStyle(.plain)
             }
             .padding(16)
-            // Keep the final card above the floating tab bar so it can always
-            // be scrolled fully into view on compact iPhones.
-            .padding(.bottom, 104)
+            .padding(.bottom, 12)
         }
-        .safeAreaPadding(.bottom, 8)
         .onAppear {
             // Start synchronously from the view model. Its unstructured task
             // survives a SwiftUI tab transition, so a cancelled view task can
@@ -6084,33 +6081,28 @@ private struct RideListSection: View {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     ForEach(dayGroups) { group in
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(group.day?.formatted(.dateTime.month().day().weekday(.wide)) ?? "日期未知")
+                            Text(group.day?.formatted(.dateTime.month().day().weekday(.wide).locale(Locale(identifier: "zh_CN"))) ?? "日期未知")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(Color.teslaSecondaryText)
                                 .accessibilityAddTraits(.isHeader)
                                 .padding(.horizontal, 4)
 
-                            VStack(spacing: 0) {
+                            LazyVStack(spacing: 10) {
                                 ForEach(group.records) { record in
-                                    if record.id != group.records.first?.id {
-                                        Divider().padding(.horizontal, 16)
-                                    }
+                                    let localRecord = associatedRecord(for: record)
                                     NavigationLink {
                                         NinebotRideDetailView(
                                             model: model,
                                             vehicleSN: vehicleSN,
                                             record: record,
-                                            localRecord: associatedRecord(for: record)
+                                            localRecord: localRecord
                                         )
                                     } label: {
-                                        RideRecordRow(record: record, batteryCapacityWh: snapshotCapacityWh)
+                                        RideRecordRow(model: model, vehicleSN: vehicleSN, record: record,
+                                                      localRecord: localRecord, batteryCapacityWh: snapshotCapacityWh)
                                     }
                                     .buttonStyle(.plain)
                                 }
-                            }
-                            .background(Color.teslaCardBackground, in: RoundedRectangle(cornerRadius: 18))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 18).strokeBorder(Color.teslaHairline)
                             }
                         }
                     }
@@ -6252,61 +6244,132 @@ private struct RideListSection: View {
 }
 
 private struct RideRecordRow: View {
+    @ObservedObject var model: NinebotViewModel
+    var vehicleSN: String?
     var record: NinebotRideRecord
+    var localRecord: NinebotRecordedRide?
     var batteryCapacityWh: Double?
 
+    @State private var track: [CGPoint] = []
+    @State private var loading = false
+
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(formatDistance(record.mileage))
-                    .font(.title2.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(Color.teslaPrimaryText)
-                    .accessibilityLabel("里程 \(formatDistance(record.mileage))")
-
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 10) {
                 Text(timeLabel)
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(Color.teslaPrimaryText)
-
-                if !metrics.isEmpty {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) { metricLabels }
-                        VStack(alignment: .leading, spacing: 4) { metricLabels }
-                    }
-                    .font(.caption.monospacedDigit())
+                    .font(.caption.weight(.semibold).monospacedDigit())
                     .foregroundStyle(Color.teslaSecondaryText)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(Color.teslaSecondaryText)
+                    .accessibilityHidden(true)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(formatNumber(record.mileage, unit: "", maximumFractionDigits: 2))
+                    .font(.title.monospacedDigit().weight(.semibold))
+                Text("公里").font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(Color.teslaPrimaryText)
+            .accessibilityLabel("里程 \(formatNumber(record.mileage, unit: " 公里", maximumFractionDigits: 2))")
+
+            if track.isEmpty {
+                Label(loading ? "正在加载路线" : "暂无骑行路线", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(Color.teslaSecondaryText)
+            }
+
+            if !metrics.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { metricLabels }
+                    VStack(alignment: .leading, spacing: 4) { metricLabels }
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(Color.teslaSecondaryText)
+                .padding(.top, 3)
+            }
+        }
+        .padding(15)
+        .frame(maxWidth: .infinity, minHeight: 140, alignment: .leading)
+        .background {
+            ZStack {
+                Color.teslaCardBackground
+                if !track.isEmpty {
+                    RideRouteArtwork(points: track)
+                    LinearGradient(stops: [
+                        .init(color: Color.teslaCardBackground, location: 0),
+                        .init(color: Color.teslaCardBackground.opacity(0.86), location: 0.35),
+                        .init(color: .clear, location: 0.79)
+                    ], startPoint: .leading, endPoint: .trailing)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.teslaSecondaryText)
-                .accessibilityHidden(true)
+            .accessibilityHidden(true)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 13)
-        .contentShape(Rectangle())
+        .clipShape(.rect(cornerRadius: 19))
+        .overlay { RoundedRectangle(cornerRadius: 19).strokeBorder(Color.teslaHairline).allowsHitTesting(false) }
+        .contentShape(.rect(cornerRadius: 19))
         .accessibilityElement(children: .combine)
+        .task(id: trackTaskID) { await loadTrack() }
+    }
+
+    private var cachedDetail: NinebotRideDetail? {
+        guard let vehicleSN else { return nil }
+        return model.rideDetail(vehicleSN: vehicleSN, rideID: record.id)
+    }
+
+    private var trackTaskID: String {
+        let localVersion = localRecord.map { "\($0.id)|\($0.points.count)" } ?? ""
+        return "\(vehicleSN ?? "")|\(record.id)|\(localVersion)"
+    }
+
+    private func loadTrack() async {
+        track = RideRouteArtwork.project(localRecord?.points.map {
+            CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
+        } ?? [])
+        guard track.isEmpty else { return }
+
+        if let raw = record.raw, let vehicleSN {
+            let embedded = NinebotRideDetail(vehicleSN: vehicleSN, rideID: record.id,
+                                             fetchedAt: .distantPast, raw: .object(raw), parsedRecord: nil)
+            track = RideRouteArtwork.project(embedded.interfaceTrackCoordinates)
+            guard track.isEmpty else { return }
+        }
+        if let cachedDetail {
+            track = RideRouteArtwork.project(cachedDetail.interfaceTrackCoordinates)
+            return
+        }
+        guard let vehicleSN, !record.id.isEmpty else { return }
+        loading = true
+        defer { loading = false }
+        // Avoid fetching details for rows that pass by during a quick flick.
+        do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+        await model.refreshRideDetail(vehicleSN: vehicleSN, rideID: record.id, quiet: true)
+        guard !Task.isCancelled else { return }
+        track = RideRouteArtwork.project(cachedDetail?.interfaceTrackCoordinates ?? [])
     }
 
     private var timeLabel: String {
-        let calendar = Calendar.current
+        let clock = Date.FormatStyle().hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(Locale(identifier: "zh_CN"))
         if let start = record.startedAt, let end = record.endedAt {
-            let endTime = calendar.isDate(start, inSameDayAs: end)
-                ? end.formatted(date: .omitted, time: .shortened)
-                : end.formatted(date: .abbreviated, time: .shortened)
-            return "\(start.formatted(date: .omitted, time: .shortened)) – \(endTime)"
+            let endTime = Calendar.current.isDate(start, inSameDayAs: end)
+                ? end.formatted(clock)
+                : end.formatted(clock.month().day())
+            return "\(start.formatted(clock)) – \(endTime)"
         }
-        if let start = record.startedAt { return "出发 \(start.formatted(date: .omitted, time: .shortened))" }
-        if let end = record.endedAt { return "到达 \(end.formatted(date: .omitted, time: .shortened))" }
+        if let start = record.startedAt { return "出发 \(start.formatted(clock))" }
+        if let end = record.endedAt { return "到达 \(end.formatted(clock))" }
         return "时间未知"
     }
 
     private var metrics: [RideDisplayMetric] {
         [
             record.durationMinutes.map { RideDisplayMetric(title: "时长", value: formatDuration($0), systemImage: "clock") },
-            recordEnergyKWh(record, capacityWh: batteryCapacityWh).map { RideDisplayMetric(title: "耗电", value: formatKWh($0), systemImage: "bolt") },
-            record.speed.map { RideDisplayMetric(title: "最高速度", value: formatSpeed($0), systemImage: "speedometer") }
+            recordEnergyKWh(record, capacityWh: batteryCapacityWh).map {
+                RideDisplayMetric(title: "耗电", value: formatNumber($0, unit: " 度", maximumFractionDigits: 2), systemImage: "bolt")
+            },
+            record.speed.map {
+                RideDisplayMetric(title: "最高速度", value: formatNumber($0, unit: " 公里/时", maximumFractionDigits: 1), systemImage: "speedometer")
+            }
         ].compactMap { $0 }
     }
 
@@ -6315,6 +6378,66 @@ private struct RideRecordRow: View {
             Label(metric.value, systemImage: metric.systemImage)
                 .accessibilityLabel("\(metric.title) \(metric.value)")
         }
+    }
+}
+
+private struct RideRouteArtwork: View {
+    var points: [CGPoint]
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Canvas { context, size in
+            guard let first = points.first, let last = points.last else { return }
+            let routeTint = colorScheme == .dark
+                ? Color(red: 0.36, green: 0.90, blue: 0.86)
+                : Color(red: 0.04, green: 0.50, blue: 0.55)
+            let area = CGRect(x: size.width * 0.42, y: 18, width: max(1, size.width * 0.58 - 14), height: max(1, size.height - 36))
+            var grid = Path()
+            for x in stride(from: area.minX, to: size.width, by: 19) {
+                grid.move(to: CGPoint(x: x, y: 0))
+                grid.addLine(to: CGPoint(x: x, y: size.height))
+            }
+            for y in stride(from: 0.0, to: size.height, by: 19) {
+                grid.move(to: CGPoint(x: area.minX, y: y))
+                grid.addLine(to: CGPoint(x: size.width, y: y))
+            }
+            context.stroke(grid, with: .color(routeTint.opacity(0.10)), lineWidth: 0.5)
+            let extentX = max(points.map(\.x).max() ?? 1, 0.0001)
+            let extentY = max(points.map(\.y).max() ?? 1, 0.0001)
+            let scale = min(area.width / extentX, area.height / extentY)
+            func place(_ point: CGPoint) -> CGPoint {
+                CGPoint(x: area.midX + (point.x - extentX / 2) * scale,
+                        y: area.midY + (point.y - extentY / 2) * scale)
+            }
+            var route = Path()
+            route.addLines(points.map(place))
+            context.stroke(route, with: .color(routeTint.opacity(0.18)), style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
+            context.stroke(route, with: .color(routeTint), style: StrokeStyle(lineWidth: 2.3, lineCap: .round, lineJoin: .round))
+            for endpoint in [first, last] {
+                let center = place(endpoint)
+                let pin = Path(ellipseIn: CGRect(x: center.x - 3.5, y: center.y - 3.5, width: 7, height: 7))
+                context.fill(pin, with: .color(Color.teslaCardBackground))
+                context.stroke(pin, with: .color(routeTint), lineWidth: 1.8)
+            }
+        }
+    }
+
+    static func project(_ track: [CLLocationCoordinate2D]) -> [CGPoint] {
+        let valid = track.filter { CLLocationCoordinate2DIsValid($0) && ($0.latitude != 0 || $0.longitude != 0) }
+        guard let first = valid.first, valid.count > 1 else { return [] }
+        let latitudeScale = max(0.001, cos(first.latitude * .pi / 180))
+        // Preserve both endpoints and bound the cost of drawing dense recordings.
+        let count = min(valid.count, 240)
+        let projected = (0..<count).map { index in
+            let coordinate = valid[index * (valid.count - 1) / (count - 1)]
+            let longitude = (coordinate.longitude - first.longitude).remainder(dividingBy: 360)
+            return CGPoint(x: longitude * latitudeScale, y: first.latitude - coordinate.latitude)
+        }
+        let minX = projected.map(\.x).min() ?? 0
+        let minY = projected.map(\.y).min() ?? 0
+        let span = max((projected.map(\.x).max() ?? 0) - minX, (projected.map(\.y).max() ?? 0) - minY)
+        guard span > 0.000001 else { return [] }
+        return projected.map { CGPoint(x: ($0.x - minX) / span, y: ($0.y - minY) / span) }
     }
 }
 

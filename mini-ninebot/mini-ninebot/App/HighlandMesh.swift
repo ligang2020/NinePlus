@@ -35,6 +35,7 @@ struct HighlandMesh {
     let car = SCNNode()
     let wheels: [SCNNode] = (0..<4).map { _ in SCNNode() }
     var lamps = [SCNMaterial]()
+    var glass = [SCNMaterial]()
     var paint = [SCNMaterial]()
 
     init?() {
@@ -84,9 +85,11 @@ struct HighlandMesh {
                     material.diffuse.contents = UIColor(red: 0.021, green: 0.025, blue: 0.029, alpha: 1)
                     material.metalness.contents = 0.04
                     material.roughness.contents = 0.22
+                    glass.append(material)
                 }
                 // The exterior panels use material 9. Material 10 is used by the badges.
                 if part.material == 9 {
+                    material.normal.contents = nil
                     material.diffuse.contents = GaragePaint.color(GaragePaint.defaultHex)
                     material.metalness.contents = 0.08
                     material.roughness.contents = 0.41

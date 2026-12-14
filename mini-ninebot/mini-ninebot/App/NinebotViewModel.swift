@@ -38,7 +38,7 @@ enum NinebotVehicleAction: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .bell: return "寻车铃"
-        case .openBucket: return "开座桶"
+        case .openBucket: return "开尾门"
         case .engineStart: return "上电"
         case .engineStop: return "熄火"
         }
@@ -47,7 +47,7 @@ enum NinebotVehicleAction: String, CaseIterable, Identifiable {
     var resultTitle: String {
         switch self {
         case .bell: return "寻车铃已发送"
-        case .openBucket: return "开座桶指令已发送"
+        case .openBucket: return "开尾门指令已发送"
         case .engineStart: return "上电指令已发送"
         case .engineStop: return "熄火指令已发送"
         }
@@ -56,7 +56,7 @@ enum NinebotVehicleAction: String, CaseIterable, Identifiable {
     var loadingTitle: String {
         switch self {
         case .bell: return "正在寻车鸣笛"
-        case .openBucket: return "正在打开座桶"
+        case .openBucket: return "正在打开尾门"
         case .engineStart: return "正在开锁"
         case .engineStop: return "正在关锁"
         }
@@ -65,7 +65,7 @@ enum NinebotVehicleAction: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .bell: return "让车辆发出提示音"
-        case .openBucket: return "打开座桶"
+        case .openBucket: return "打开尾门"
         case .engineStart: return "车辆进入可骑行状态"
         case .engineStop: return "关闭电源并锁车"
         }
@@ -74,7 +74,7 @@ enum NinebotVehicleAction: String, CaseIterable, Identifiable {
     var confirmationTitle: String {
         switch self {
         case .bell: return "发送寻车铃？"
-        case .openBucket: return "打开座桶？"
+        case .openBucket: return "打开尾门？"
         case .engineStart: return "车辆上电？"
         case .engineStop: return "车辆熄火？"
         }
@@ -85,7 +85,7 @@ enum NinebotVehicleAction: String, CaseIterable, Identifiable {
         case .bell:
             return "车辆会发出提示音。"
         case .openBucket:
-            return "座桶会被打开，请确认车辆在你身边。"
+            return "尾门会被打开，请确认车辆在你身边。"
         case .engineStart:
             return "车辆会进入上电/解锁状态，请确认车辆在你身边。"
         case .engineStop:
@@ -954,10 +954,14 @@ final class NinebotViewModel: ObservableObject {
         loadingRideDetailKeys.contains(rideDetailKey(vehicleSN: vehicleSN, rideID: rideID))
     }
 
-    func refreshRideDetail(vehicleSN: String, rideID: String, force: Bool = false) async {
+    func refreshRideDetail(vehicleSN: String, rideID: String, force: Bool = false, quiet: Bool = false) async {
         let key = rideDetailKey(vehicleSN: vehicleSN, rideID: rideID)
-        guard force || rideDetails[key] == nil else { return }
-        guard !loadingRideDetailKeys.contains(key) else { return }
+        // Share an in-flight request with the details screen and cap thumbnail concurrency.
+        while loadingRideDetailKeys.contains(key) || (quiet && loadingRideDetailKeys.count >= 3) {
+            guard force || rideDetails[key] == nil else { return }
+            do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+        }
+        guard !Task.isCancelled, force || rideDetails[key] == nil else { return }
 
         loadingRideDetailKeys.insert(key)
         defer {
@@ -968,9 +972,9 @@ final class NinebotViewModel: ObservableObject {
             let client = try makeClient()
             let detail = try await client.fetchTravelDetail(sn: vehicleSN, travelID: rideID)
             rideDetails[key] = detail
-            errorMessage = nil
+            if !quiet { errorMessage = nil }
         } catch {
-            errorMessage = error.localizedDescription
+            if !quiet && !Task.isCancelled { errorMessage = error.localizedDescription }
         }
     }
 

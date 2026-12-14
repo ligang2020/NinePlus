@@ -15,6 +15,10 @@ struct GaragePrecipitation: View {
                     guard size.width > 1, size.height > 1 else { return }
                     let elapsed = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
                     let crosswind = min(max(wind ?? (weather == .blizzard ? 45 : 13), 0), 85)
+                    if foreground {
+                        drawGroundHaze(elapsed: elapsed, size: size, context: context,
+                                       strength: weather == .blizzard ? 0.25 : weather == .storm ? 0.16 : 0.09)
+                    }
                     if weather.isWet {
                         drawRain(weather, wind: crosswind, elapsed: elapsed, size: size, context: context)
                         if foreground && weather != .drizzle {
@@ -69,6 +73,22 @@ struct GaragePrecipitation: View {
             context.fill(Path(ellipseIn: rect), with: .radialGradient(
                 Gradient(colors: [.white.opacity(opacity), .white.opacity(opacity * 0.54), .clear]),
                 center: CGPoint(x: x, y: y), startRadius: 0, endRadius: radius
+            ))
+        }
+    }
+
+    private func drawGroundHaze(elapsed: Double, size: CGSize, context: GraphicsContext, strength: Double) {
+        for index in 0..<5 {
+            let x = wrap(elapsed * (9 + seed(index, 1) * 12) + seed(index, 0) * size.width, period: size.width * 1.8) - size.width * 0.4
+            let y = size.height * (0.68 + seed(index, 2) * 0.18)
+            let radius = size.width * (0.19 + seed(index, 3) * 0.16)
+            var mist = context
+            mist.translateBy(x: x, y: y)
+            mist.scaleBy(x: 1, y: 0.16 + seed(index, 4) * 0.09)
+            let rect = CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2)
+            mist.fill(Path(ellipseIn: rect), with: .radialGradient(
+                Gradient(colors: [Color(red: 0.71, green: 0.80, blue: 0.87).opacity(strength), .clear]),
+                center: .zero, startRadius: 0, endRadius: radius
             ))
         }
     }

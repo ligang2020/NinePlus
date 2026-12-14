@@ -54,6 +54,8 @@ struct TeslaModel3SceneView: UIViewRepresentable {
     var backdrop: GarageBackdrop = .studio
     var paintHex: Int = GaragePaint.defaultHex
 
+    var paintFinish: GaragePaintFinish = .glossy
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
@@ -75,7 +77,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         context.coordinator.update(
             view, driving: isDriving, speed: speed, charging: isCharging, weather: weather,
             isDay: isDay, motion: !reduceMotion && scenePhase == .active, entranceID: entranceID,
-            backdrop: backdrop, paintHex: paintHex
+            backdrop: backdrop, paintHex: paintHex, paintFinish: paintFinish
         )
     }
 
@@ -93,7 +95,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         private static let snowTexture = UIImage(named: "GarageSnow")
         private var allowsMomentum = true
         private var heading: CGFloat = 0
-        private var lastPaintHex: Int?
+        private var lastPaint: PaintAppearance?
         private let key = SCNLight()
         private let fill = SCNLight()
         private let charge = SCNLight()
@@ -102,6 +104,13 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         private var lastEntranceID: String?
         private var lastAppearance: Appearance?
         private var spinDuration: Double?
+
+        private struct PaintAppearance: Equatable {
+            let hex: Int
+            let finish: GaragePaintFinish
+            let weather: TeslaWeather?
+            let isDay: Bool
+        }
 
         private struct Appearance: Equatable {
             let driving: Bool
@@ -129,7 +138,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             camera.camera?.wantsHDR = true
             camera.camera?.bloomIntensity = 0.08
             camera.camera?.bloomThreshold = 1.25
-            camera.position = SCNVector3(5.85, 3.25, -6.0)
+            camera.position = SCNVector3(5.7, 2.45, -6.5)
             let lookAt = SCNLookAtConstraint(target: target)
             lookAt.isGimbalLockEnabled = true
             camera.constraints = [lookAt]
@@ -143,6 +152,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             floor.diffuse.mipFilter = .linear
             floor.blendMode = .alpha
             floor.writesToDepthBuffer = false
+            floor.shaderModifiers = [.surface: Self.stageSurface]
             ground.firstMaterial = floor
             let groundNode = SCNNode(geometry: ground)
             groundNode.eulerAngles.x = -.pi / 2
@@ -245,11 +255,12 @@ struct TeslaModel3SceneView: UIViewRepresentable {
 
         func update(_ view: SCNView, driving: Bool, speed: Double?, charging: Bool,
                     weather: TeslaWeather?, isDay: Bool, motion: Bool, entranceID: String?,
-                    backdrop: GarageBackdrop, paintHex: Int) {
+                    backdrop: GarageBackdrop, paintHex: Int, paintFinish: GaragePaintFinish) {
             allowsMomentum = motion
-            if paintHex != lastPaintHex {
-                lastPaintHex = paintHex
-                mesh?.paint.forEach { $0.diffuse.contents = GaragePaint.color(paintHex) }
+            let paint = PaintAppearance(hex: paintHex, finish: paintFinish, weather: weather, isDay: isDay)
+            if paint != lastPaint {
+                lastPaint = paint
+                applyPaint(paint)
             }
             let appearance = Appearance(driving: driving, charging: charging, weather: weather, isDay: isDay, motion: motion, backdrop: backdrop)
             if lastAppearance != appearance {
@@ -258,18 +269,16 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 let wet = weather?.isWet == true
                 let snowy = weather == .snow || weather == .blizzard
                 floor.diffuse.contents = snowy ? Self.snowTexture : Self.asphaltTexture
-                floor.diffuse.intensity = wet ? 0.66 : 0.83
-                key.intensity = isDay ? 790 : 510
+                floor.diffuse.intensity = snowy ? 0.62 : wet ? 0.30 : 0.40
+                floor.roughness.contents = wet ? 0.41 : 0.94
+                let overcast = snowy || wet || weather == .cloudy
+                key.intensity = isDay ? (overcast ? 580 : 735) : 465
                 key.color = UIColor(red: 1, green: 0.99, blue: 0.96, alpha: 1)
                 fill.intensity = isDay ? 290 : 215
                 scene.lightingEnvironment.intensity = isDay ? 0.42 : 0.30
                 contact.opacity = 0.93
                 if previous?.backdrop != backdrop || previous?.isDay != isDay {
                     scene.lightingEnvironment.contents = Self.studioEnvironment(tint: backdrop.reflectionTint, isDay: isDay)
-                }
-                for material in mesh?.paint ?? [] {
-                    material.roughness.contents = wet ? 0.37 : 0.47
-                    material.diffuse.intensity = isDay ? 0.72 : 0.49
                 }
                 // The parked car in the reference uses dark lenses. Lamps illuminate while riding.
                 let headlightEmission = driving ? 1.15 : 0.0
@@ -331,6 +340,71 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             // SceneKit must render manual gestures even with Reduce Motion enabled.
             view.isPlaying = true
         }
+
+        private func applyPaint(_ paint: PaintAppearance) {
+            let wet = paint.weather?.isWet == true
+            let snowCoverage: Float = paint.weather == .blizzard ? 0.88 : paint.weather == .snow ? 0.52 : 0
+            let roughness: Double
+            let coat: Double
+            switch paint.finish {
+            case .glossy: (roughness, coat) = (0.29, 0.60)
+            case .satin: (roughness, coat) = (0.44, 0.28)
+            case .matte: (roughness, coat) = (0.63, 0.07)
+            }
+            SCNTransaction.begin()
+            SCNTransaction.disableActions = true
+            for material in mesh?.paint ?? [] {
+                material.diffuse.contents = GaragePaint.color(paint.hex)
+                material.diffuse.intensity = paint.isDay ? 0.76 : 0.65
+                material.roughness.contents = wet ? max(roughness - 0.10, 0.22) : roughness
+                material.clearCoat.contents = wet ? max(0.55, coat) : coat
+                material.clearCoatRoughness.contents = wet ? 0.22 : roughness * 0.76
+                material.shaderModifiers = snowCoverage > 0 ? [.surface: Self.snowSurface] : nil
+                if snowCoverage > 0 { material.setValue(NSNumber(value: snowCoverage), forKey: "snowCoverage") }
+            }
+            for material in mesh?.glass ?? [] {
+                material.shaderModifiers = snowCoverage > 0 ? [.surface: Self.snowSurface] : nil
+                if snowCoverage > 0 { material.setValue(NSNumber(value: snowCoverage * 0.55), forKey: "snowCoverage") }
+            }
+            SCNTransaction.commit()
+        }
+
+        private static let stageSurface = """
+        #pragma transparent
+        #pragma body
+        // Hide the finite plane's edges and let the horizon blend with the backdrop.
+        float2 uv = (_surface.diffuseTexcoord - float2(0.5f)) * 2.0f;
+        _surface.diffuse.a *= 1.0f - smoothstep(0.53f, 0.94f, length(uv));
+        """
+
+        private static let snowSurface = """
+        #pragma arguments
+        float snowCoverage;
+        #pragma declaration
+        float snowHash(float2 point) {
+            return fract(sin(dot(point, float2(127.1f, 311.7f))) * 43758.5453f);
+        }
+        float snowNoise(float2 point) {
+            float2 cell = floor(point);
+            float2 fraction = fract(point);
+            float2 weight = fraction * fraction * (3.0f - 2.0f * fraction);
+            float nearEdge = mix(snowHash(cell), snowHash(cell + float2(1.0f, 0.0f)), weight.x);
+            float farEdge = mix(snowHash(cell + float2(0.0f, 1.0f)), snowHash(cell + 1.0f), weight.x);
+            return mix(nearEdge, farEdge, weight.y);
+        }
+        #pragma body
+        float3 normal = normalize((scn_frame.inverseViewTransform * float4(_surface.geometryNormal, 0.0f)).xyz);
+        float3 position = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0f)).xyz;
+        float patches = (snowNoise(position.xz * 7.0f) - 0.5f) * 0.28f;
+        patches += (snowNoise(position.xz * 42.0f) - 0.5f) * 0.08f;
+        float deposit = smoothstep(1.08f - snowCoverage * 0.58f, 1.21f - snowCoverage * 0.58f, normal.y + patches);
+        float grains = snowHash(floor(position.xz * 260.0f));
+        float3 snow = float3(0.66f, 0.74f, 0.83f) * (0.84f + 0.16f * grains);
+        _surface.diffuse.rgb = mix(_surface.diffuse.rgb, snow, deposit);
+        _surface.roughness = mix(_surface.roughness, 0.86f, deposit);
+        _surface.metalness *= 1.0f - deposit;
+        _surface.clearCoat *= 1.0f - deposit;
+        """
 
         func installInteractions(on view: SCNView) {
             let pan = UIPanGestureRecognizer(target: self, action: #selector(dragCar(_:)))

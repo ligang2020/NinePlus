@@ -91,7 +91,7 @@ final class NinebotWeatherModel: ObservableObject {
             ]
             var request = URLRequest(url: components.url!)
             request.timeoutInterval = 12
-            request.setValue("NinePlus/58 (https://github.com/ligang2020/NinePlus)", forHTTPHeaderField: "User-Agent")
+            request.setValue("NinePlus/59 (https://github.com/ligang2020/NinePlus)", forHTTPHeaderField: "User-Agent")
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                 throw URLError(.badServerResponse)

@@ -13,10 +13,7 @@ struct EliteMobilityShell: View {
     @State private var showsSettings = false
 
     var body: some View {
-        ZStack {
-            Color.eliteBackground
-                .ignoresSafeArea()
-
+        VStack(spacing: 0) {
             Group {
                 switch selectedTab {
                 case .home:
@@ -63,7 +60,14 @@ struct EliteMobilityShell: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Give the navigation bar its own layout space so every tab gets
+            // the same scroll viewport, including tabs hosting a NavigationStack.
+            EliteTabBar(selectedTab: $selectedTab)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
         }
+        .background(Color.eliteBackground.ignoresSafeArea())
         .task(id: weatherRefreshKey) {
             guard scenePhase == .active else { return }
             let coordinate = weatherCoordinate
@@ -73,11 +77,6 @@ struct EliteMobilityShell: View {
                 do { try await Task.sleep(for: .seconds(600)) } catch { return }
                 await weatherModel.refresh(for: coordinate)
             }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            EliteTabBar(selectedTab: $selectedTab)
-                .padding(.horizontal, 14)
-                .padding(.bottom, 8)
         }
         .sheet(isPresented: $showsSettings) {
             NavigationStack {
@@ -240,7 +239,7 @@ private struct EliteHomeView: View {
     }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
+        ScrollView {
             VStack(spacing: 14) {
                 EliteHomeHeader(
                     snapshot: snapshot,
@@ -419,8 +418,9 @@ private struct EliteQuickControls: View {
 
                 ForEach(actions) { action in
                     EliteControlButton(
-                        title: action == .bell ? "寻车" : (action == .openBucket ? "座桶" : (action == .engineStart ? "上电" : "熄火")),
+                        title: action == .bell ? "寻车" : (action == .openBucket ? "尾门" : (action == .engineStart ? "上电" : "熄火")),
                         systemImage: action.systemImage,
+                        isTailgate: action == .openBucket,
                         isPrimary: action == .engineStart,
                         isLoading: activeAction == action,
                         action: { onAction(action) }
@@ -461,6 +461,7 @@ private struct EliteLockStatusButton: View {
 private struct EliteControlButton: View {
     var title: String
     var systemImage: String
+    var isTailgate = false
     var isPrimary = false
     var isLoading: Bool
     var action: () -> Void
@@ -474,6 +475,10 @@ private struct EliteControlButton: View {
                         .frame(width: 52, height: 52)
                     if isLoading {
                         ProgressView().tint(isPrimary ? .white : Color.elitePrimary)
+                    } else if isTailgate {
+                        EliteTailgateIcon()
+                            .stroke(Color.eliteSecondaryText, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                            .frame(width: 24, height: 22)
                     } else {
                         Image(systemName: systemImage)
                             .font(.system(size: 20, weight: .medium))
@@ -488,6 +493,27 @@ private struct EliteControlButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
+    }
+}
+
+private struct EliteTailgateIcon: Shape {
+    func path(in rect: CGRect) -> Path {
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: x * rect.width, y: y * rect.height)
+        }
+        var path = Path()
+        path.move(to: point(0.11, 0.76))
+        path.addLines([point(0.11, 0.59), point(0.27, 0.54), point(0.44, 0.37),
+                       point(0.67, 0.37), point(0.72, 0.61), point(0.90, 0.61), point(0.90, 0.76)])
+        path.move(to: point(0.67, 0.37))
+        path.addLines([point(0.84, 0.13), point(0.95, 0.18)])
+        path.move(to: point(0.41, 0.76))
+        path.addLine(to: point(0.62, 0.76))
+        for x in [0.30, 0.73] {
+            let center = point(x, 0.76)
+            path.addEllipse(in: CGRect(x: center.x - 2.4, y: center.y - 2.4, width: 4.8, height: 4.8))
+        }
+        return path
     }
 }
 
@@ -557,18 +583,17 @@ private struct EliteEnergyProgressBar: View {
 
     var body: some View {
         GeometryReader { proxy in
+            let level = fraction.isFinite ? min(max(fraction, 0), 1) : 0
+            let colors: [Color] = isCharging
+                ? [Color(red: 0.04, green: 0.55, blue: 0.43), Color(red: 0.26, green: 0.79, blue: 0.64)]
+                : [Color(red: 0.16, green: 0.40, blue: 0.88), Color(red: 0.32, green: 0.69, blue: 0.95)]
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.eliteTrack)
-                Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: isCharging ? [Color.eliteSuccess, Color.elitePrimary] : [Color.eliteWarning, Color.elitePrimary],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .frame(width: max(proxy.size.width * min(max(fraction, 0), 1), 5))
-                    .shadow(color: (isCharging ? Color.eliteSuccess : Color.elitePrimary).opacity(0.32), radius: isCharging ? 8 : 4)
+                if level > 0 {
+                    Capsule()
+                        .fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
+                        .frame(width: proxy.size.width * level)
+                }
             }
         }
     }
@@ -690,7 +715,7 @@ private struct EliteLocationMapCard: View {
                 }
                 .padding(13)
             }
-            .frame(maxWidth: .infinity, minHeight: 176)
+            .frame(maxWidth: .infinity).frame(height: 176)
             .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
