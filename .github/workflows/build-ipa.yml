@@ -13,6 +13,14 @@ on:
         required: false
         default: v56
         type: string
+      runner:
+        description: GitHub-hosted macOS build runner
+        required: false
+        default: macos-15
+        type: choice
+        options:
+          - macos-15
+          - macos-15-intel
   push:
     branches: [main, master]
     tags: ['v*']
@@ -27,7 +35,7 @@ jobs:
     # Pin the hosted image so the Xcode/macOS environment does not change
     # underneath the build. macOS 15 includes an iOS 18-capable Xcode and is
     # sufficient for the current deployment target.
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 60
 
     steps:
