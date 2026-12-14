@@ -360,31 +360,44 @@ private struct EliteHomeHeader: View {
             .accessibilityLabel("刷新车辆状态")
 
             Button(action: onVehiclePicker) {
-                HStack(spacing: 8) {
-                    if let vehicle = snapshot?.vehicle {
-                        VehicleImage(urlString: vehicle.imageURLString, sn: vehicle.sn, size: 42, showsBackground: false)
-                            .id(vehicle.sn)
-                            .background(Color.eliteSurfaceHigh, in: .rect(cornerRadius: 10))
-                            .accessibilityHidden(true)
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 7) {
                         Text(snapshot?.vehicle.name ?? "NinePlus")
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                            .font(.title3.weight(.bold))
                             .foregroundStyle(Color.elitePrimaryText)
                             .lineLimit(1)
-                        Text(isRefreshing ? "正在同步车辆数据" : (snapshot == nil ? "等待连接车辆" : "车辆总览"))
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color.eliteSecondaryText)
-                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .accessibilityHidden(true)
                     }
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(Color.eliteSecondaryText)
-                        .accessibilityHidden(true)
+                    if let snapshot {
+                        let stamp = snapshot.state.updatedAt
+                        let time = stamp.formatted(date: Calendar.current.isDateInToday(stamp) ? .omitted : .abbreviated,
+                                                   time: .shortened)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) {
+                                Text("车辆总览")
+                                Text("·").accessibilityHidden(true)
+                                Text("更新 \(time)").monospacedDigit()
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("车辆总览")
+                                Text("更新 \(time)").monospacedDigit()
+                            }
+                        }
+                        .font(.caption2.weight(.medium))
+                    } else {
+                        Text(isRefreshing ? "正在同步车辆数据" : "等待连接车辆")
+                            .font(.caption2.weight(.medium))
+                    }
                 }
-                .frame(maxWidth: .infinity)
+                .foregroundStyle(Color.eliteSecondaryText)
+                .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityHint("选择车辆")
 
             Button(action: onOpenSettings) {
                 ZStack {
@@ -514,22 +527,26 @@ private struct EliteTailgateIcon: Shape {
             CGPoint(x: x * rect.width, y: y * rect.height)
         }
         var path = Path()
-        // A side profile with a raised hatch and a visible gap above the cargo opening.
-        path.move(to: point(0.11, 0.76))
-        path.addLines([point(0.11, 0.58), point(0.24, 0.55), point(0.40, 0.38),
-                       point(0.64, 0.38), point(0.73, 0.55), point(0.91, 0.55), point(0.91, 0.75)])
-        path.move(to: point(0.64, 0.38))
-        path.addLines([point(0.72, 0.21), point(0.88, 0.12), point(0.94, 0.15)])
-        path.move(to: point(0.85, 0.24))
-        path.addQuadCurve(to: point(0.83, 0.42), control: point(0.88, 0.34))
-        path.move(to: point(0.79, 0.34))
-        path.addLines([point(0.85, 0.24), point(0.92, 0.31)])
-        path.move(to: point(0.39, 0.76))
-        path.addLine(to: point(0.64, 0.76))
-        for x in [0.29, 0.74] {
-            let center = point(x, 0.76)
-            path.addEllipse(in: CGRect(x: center.x - 2.6, y: center.y - 2.6, width: 5.2, height: 5.2))
-        }
+        // Rear view with a lifted lid, the open cargo bay, and two rear lights.
+        path.move(to: point(0.13, 0.53))
+        path.addQuadCurve(to: point(0.33, 0.27), control: point(0.23, 0.36))
+        path.addQuadCurve(to: point(0.67, 0.27), control: point(0.50, 0.22))
+        path.addQuadCurve(to: point(0.87, 0.53), control: point(0.77, 0.36))
+        path.closeSubpath()
+        path.move(to: point(0.15, 0.60))
+        path.addQuadCurve(to: point(0.09, 0.71), control: point(0.09, 0.64))
+        path.addLine(to: point(0.09, 0.87))
+        path.addQuadCurve(to: point(0.16, 0.92), control: point(0.09, 0.92))
+        path.addLine(to: point(0.84, 0.92))
+        path.addQuadCurve(to: point(0.91, 0.87), control: point(0.91, 0.92))
+        path.addLine(to: point(0.91, 0.71))
+        path.addQuadCurve(to: point(0.85, 0.60), control: point(0.91, 0.64))
+        path.move(to: point(0.18, 0.75))
+        path.addLine(to: point(0.31, 0.75))
+        path.move(to: point(0.69, 0.75))
+        path.addLine(to: point(0.82, 0.75))
+        path.move(to: point(0.39, 0.16))
+        path.addLines([point(0.50, 0.04), point(0.61, 0.16)])
         return path
     }
 }

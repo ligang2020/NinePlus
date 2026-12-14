@@ -59,6 +59,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
     var caliper: GarageCaliper = .original
     var cabin = HighlandCabin()
     var onPanelTap: ((HighlandPanel) -> Void)? = nil
+    var onScreenTap: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -77,7 +78,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: SCNView, context: Context) {
-        context.coordinator.onPanelTap = onPanelTap
+        context.coordinator.setPartActions(on: view, onPanelTap: onPanelTap, onScreenTap: onScreenTap)
         context.coordinator.update(
             view, driving: isDriving, speed: speed, charging: isCharging, weather: weather,
             isDay: isDay, motion: !reduceMotion && scenePhase == .active, entranceID: entranceID,
@@ -106,8 +107,8 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         private let fill = SCNLight()
         private let caliperMaterial = SCNMaterial()
         private var lastCaliper: GarageCaliper?
-        private var hotspots: [HighlandPanel: SCNNode] = [:]
         var onPanelTap: ((HighlandPanel) -> Void)?
+        var onScreenTap: (() -> Void)?
         private let chargingStation = HighlandChargingStation()
         private let drivingEffects = HighlandDrivingEffects()
         private let cabinLight = SCNLight()
@@ -141,7 +142,6 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             rig.addChildNode(turntable)
             if let mesh {
                 turntable.addChildNode(mesh.car)
-                installHotspots(on: mesh)
                 installCalipers(on: mesh)
             }
             turntable.addChildNode(drivingEffects.node)
@@ -261,8 +261,6 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                     livery: GarageLivery, caliper: GarageCaliper, cabin: HighlandCabin) {
             allowsMomentum = motion
             let charging = charging && !driving
-            let hideHotspots = onPanelTap == nil || driving
-            for dot in hotspots.values where dot.isHidden != hideHotspots { dot.isHidden = hideHotspots }
             if lastCaliper != caliper {
                 lastCaliper = caliper
                 caliperMaterial.diffuse.contents = caliper.color
@@ -453,42 +451,6 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             }
         }
 
-        private func installHotspots(on mesh: HighlandMesh) {
-            let positions: [HighlandPanel: SCNVector3] = [
-                .frontLeft: SCNVector3(0.29, 0.79, -0.94), .frontRight: SCNVector3(0.29, 0.79, 0.94),
-                .rearLeft: SCNVector3(-0.73, 0.81, -0.89), .rearRight: SCNVector3(-0.73, 0.81, 0.89),
-                .frunk: SCNVector3(1.68, 0.86, 0.05), .trunk: SCNVector3(-2.16, 0.93, 0.02),
-            ]
-            let border = SCNMaterial()
-            border.lightingModel = .constant
-            border.diffuse.contents = UIColor(red: 0.07, green: 0.23, blue: 0.16, alpha: 1)
-            let core = SCNMaterial()
-            core.lightingModel = .constant
-            core.diffuse.contents = UIColor(red: 0.42, green: 1, blue: 0.66, alpha: 1)
-            for (panel, position) in positions {
-                guard let hinge = mesh.panels[panel] else { continue }
-                let bubble = SCNSphere(radius: 0.065)
-                bubble.segmentCount = 12
-                bubble.firstMaterial = border
-                let dot = SCNNode(geometry: bubble)
-                dot.position = SCNVector3(position.x - hinge.position.x,
-                                          position.y - hinge.position.y,
-                                          position.z - hinge.position.z)
-                let point = SCNSphere(radius: 0.059)
-                point.segmentCount = 12
-                point.firstMaterial = core
-                let pointNode = SCNNode(geometry: point)
-                // The outer ring anchors the mark visually against both bright and dark paint.
-                pointNode.position.y = 0.017
-                dot.addChildNode(pointNode)
-                dot.isHidden = true
-                dot.castsShadow = false
-                pointNode.castsShadow = false
-                hinge.addChildNode(dot)
-                hotspots[panel] = dot
-            }
-        }
-
         @objc private func tapPanel(_ tap: UITapGestureRecognizer) {
             guard let view = tap.view as? SCNView, let mesh, let onPanelTap else { return }
             let options: [SCNHitTestOption: Any] = [.rootNode: mesh.car,
@@ -496,6 +458,10 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                                                     .ignoreHiddenNodes: true]
             var node = view.hitTest(tap.location(in: view), options: options).first?.node
             while let current = node {
+                if current.name == "screen" {
+                    onScreenTap?()
+                    return
+                }
                 if let name = current.name, let panel = HighlandPanel(rawValue: name) {
                     onPanelTap(panel)
                     return
@@ -517,11 +483,40 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             view.addGestureRecognizer(tap)
             view.isAccessibilityElement = true
             view.accessibilityLabel = "Tesla Model 3 三维车模"
-            view.accessibilityCustomActions = [
+            updateAccessibilityActions(on: view)
+        }
+
+        func setPartActions(on view: SCNView, onPanelTap: ((HighlandPanel) -> Void)?, onScreenTap: (() -> Void)?) {
+            let availabilityChanged = (self.onPanelTap == nil) != (onPanelTap == nil) ||
+                                      (self.onScreenTap == nil) != (onScreenTap == nil)
+            self.onPanelTap = onPanelTap
+            self.onScreenTap = onScreenTap
+            if availabilityChanged { updateAccessibilityActions(on: view) }
+        }
+
+        private func updateAccessibilityActions(on view: SCNView) {
+            var actions = [
                 UIAccessibilityCustomAction(name: "向左旋转", target: self, selector: #selector(rotateLeft(_:))),
                 UIAccessibilityCustomAction(name: "向右旋转", target: self, selector: #selector(rotateRight(_:))),
                 UIAccessibilityCustomAction(name: "恢复初始视角", target: self, selector: #selector(resetAngle(_:))),
             ]
+            if onPanelTap != nil {
+                for panel in HighlandPanel.allCases {
+                    actions.append(UIAccessibilityCustomAction(name: "开合\(panel.title)") { [weak self] _ in
+                        guard let openOrClose = self?.onPanelTap else { return false }
+                        openOrClose(panel)
+                        return true
+                    })
+                }
+            }
+            if onScreenTap != nil {
+                actions.append(UIAccessibilityCustomAction(name: "切换中控屏") { [weak self] _ in
+                    guard let toggle = self?.onScreenTap else { return false }
+                    toggle()
+                    return true
+                })
+            }
+            view.accessibilityCustomActions = actions
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {

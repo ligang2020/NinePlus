@@ -215,6 +215,7 @@ struct HighlandMesh {
             let geometry = SCNGeometry(sources: assets.sources[index], elements: [assets.elements[index]])
             geometry.firstMaterial = material
             let node = SCNNode(geometry: geometry)
+            if isScreen { node.name = part.part }
             if isTailLamp, let hinge = panels[.trunk] {
                 // Converter keeps this light in body coordinates. Parent it to the lid.
                 node.position = SCNVector3(-hinge.position.x, -hinge.position.y, -hinge.position.z)

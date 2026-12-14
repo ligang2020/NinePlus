@@ -3,100 +3,166 @@ import UIKit
 import QuartzCore
 
 enum GarageBackdrop: String, CaseIterable, Identifiable {
+    // Keep the stored identifiers so existing selections migrate in place.
     case studio = "Studio"
     case pearl, titanium, obsidian, jade, glacier, amber, violet
+    case cobalt, gallery, retro, concrete
 
     var id: Self { self }
+
     var title: String {
         switch self {
-        case .studio: "云灰展厅"
-        case .pearl: "珍珠画廊"
-        case .titanium: "钛银工坊"
-        case .obsidian: "曜石展台"
-        case .jade: "青瓷空间"
-        case .glacier: "冰川穹顶"
-        case .amber: "琥珀光廊"
-        case .violet: "暮紫光棚"
+        case .studio: "云白展台"
+        case .pearl: "砂岩拱廊"
+        case .titanium: "银色百叶"
+        case .obsidian: "暗室灯环"
+        case .jade: "青瓷天井"
+        case .glacier: "冰蓝折面"
+        case .amber: "落日窗"
+        case .violet: "紫光方舱"
+        case .cobalt: "钴蓝展台"
+        case .gallery: "双色画廊"
+        case .retro: "复古日晕"
+        case .concrete: "清水混凝土"
         }
     }
 
-    var tone: Int {
+    var accent: Int {
         switch self {
-        case .studio: 0xA6BBCB
-        case .pearl: 0xF1DFCA
-        case .titanium: 0x9EA9B4
-        case .obsidian: 0x77869B
-        case .jade: 0x7DBAB0
-        case .glacier: 0x8EC8EC
-        case .amber: 0xE5A26C
-        case .violet: 0xBFA4DB
+        case .studio: 0xB7CFE1
+        case .pearl: 0xDBAD93
+        case .titanium: 0xA5B1C1
+        case .obsidian: 0x8FACC9
+        case .jade: 0x69B6A2
+        case .glacier: 0x70C3E8
+        case .amber: 0xEE9D58
+        case .violet: 0xB594EF
+        case .cobalt: 0x6A92FB
+        case .gallery: 0xEE9CA4
+        case .retro: 0xF88B84
+        case .concrete: 0x9B9C95
         }
     }
 
-    var reflectionTint: UIColor { GaragePaint.color(tone) }
+    var reflectionTint: UIColor { GaragePaint.color(accent) }
 }
 
-// These are lighting treatments for the same virtual studio, aligned to its ground plane.
 private struct GarageStudioArt: View {
     var theme: GarageBackdrop
     var isDay: Bool
 
     var body: some View {
         let tint = Color(uiColor: theme.reflectionTint)
-        let base = Color(white: isDay ? (theme == .obsidian ? 0.75 : 0.90) : 0.045)
+        let base = Color(white: isDay ? 0.87 : 0.065)
         ZStack {
             base
-            RadialGradient(colors: [tint.opacity(isDay ? 0.62 : 0.27), .clear],
-                           center: UnitPoint(x: 0.63, y: 0.44), startRadius: 0, endRadius: 290)
-            Canvas { context, size in
-                let w = size.width, h = size.height
-                let horizon = h * 0.65
-                let light = isDay ? Color.white.opacity(0.42) : tint.opacity(0.19)
-                let shade = isDay ? tint.opacity(0.33) : Color.black.opacity(0.45)
-                var floor = Path()
-                floor.addRect(CGRect(x: 0, y: horizon, width: w, height: h - horizon))
-                context.fill(floor, with: .linearGradient(Gradient(colors: [shade, .clear]),
-                                                           startPoint: CGPoint(x: 0, y: horizon), endPoint: CGPoint(x: 0, y: h)))
-                switch theme {
-                case .studio, .pearl:
-                    let dome = Path(ellipseIn: CGRect(x: w * 0.14, y: h * 0.06, width: w * 0.77, height: h * 0.69))
-                    context.fill(dome, with: .linearGradient(Gradient(colors: [light, .clear]),
-                                                           startPoint: CGPoint(x: w * 0.5, y: 0), endPoint: CGPoint(x: w * 0.5, y: horizon)))
-                    if theme == .pearl { context.stroke(dome, with: .color(light), lineWidth: 1) }
-                case .titanium, .amber:
-                    let count = theme == .titanium ? 7 : 4
-                    for index in 0..<count {
-                        let x = w * (0.29 + CGFloat(index) * (0.60 / CGFloat(count)))
-                        var beam = Path()
-                        beam.move(to: CGPoint(x: x, y: h * 0.16))
-                        beam.addLine(to: CGPoint(x: x + w * 0.06, y: horizon))
-                        context.stroke(beam, with: .linearGradient(Gradient(colors: [light, .clear]),
-                                       startPoint: CGPoint(x: 0, y: h * 0.16), endPoint: CGPoint(x: 0, y: horizon)),
-                                       lineWidth: theme == .titanium ? 1 : max(w * 0.019, 2))
-                    }
-                case .obsidian, .violet:
-                    for index in 0..<(theme == .obsidian ? 1 : 3) {
-                        let offset = CGFloat(index) * h * 0.06
-                        let beam = Path(roundedRect: CGRect(x: w * 0.20, y: h * 0.19 + offset,
-                                                           width: w * 0.72, height: 2), cornerRadius: 1)
-                        context.fill(beam, with: .linearGradient(Gradient(colors: [.clear, light, .clear]),
-                                     startPoint: CGPoint(x: w * 0.20, y: 0), endPoint: CGPoint(x: w * 0.92, y: 0)))
-                    }
-                case .jade, .glacier:
-                    for index in 0..<3 {
-                        let expand = CGFloat(index) * w * 0.13
-                        let arch = Path(roundedRect: CGRect(x: w * 0.34 - expand / 2, y: h * 0.13 - expand / 4,
-                                                           width: w * 0.49 + expand, height: h * 0.50 + expand / 4),
-                                        cornerRadius: theme == .jade ? w * 0.21 : w * 0.03)
-                        context.stroke(arch, with: .linearGradient(Gradient(colors: [light, .clear]),
-                                       startPoint: CGPoint(x: 0, y: h * 0.11), endPoint: CGPoint(x: 0, y: horizon)), lineWidth: 1.4)
-                    }
-                }
-            }
-            LinearGradient(colors: [base.opacity(0.7), .clear, base.opacity(0.85)],
-                           startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [tint.opacity(isDay ? 0.46 : 0.23), base, base],
+                           startPoint: .topTrailing, endPoint: .bottomLeading)
+            architecture(tint: tint, base: base)
         }
         .accessibilityHidden(true)
+    }
+
+    private func architecture(tint: Color, base: Color) -> some View {
+        Canvas { context, size in
+            let w = size.width, h = size.height
+            let horizon: CGFloat = 0.69
+            let light = Color.white.opacity(isDay ? 0.54 : 0.27)
+            let accent = tint.opacity(isDay ? 0.66 : 0.44)
+            let shade = Color.black.opacity(isDay ? 0.15 : 0.37)
+            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * w, y: y * h) }
+            func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
+                CGRect(x: x * w, y: y * h, width: width * w, height: height * h)
+            }
+            func wall(_ path: Path, _ colors: [Color], from: CGPoint, to: CGPoint) {
+                context.fill(path, with: .linearGradient(Gradient(colors: colors), startPoint: from, endPoint: to))
+            }
+            func line(_ points: [CGPoint], _ color: Color, width: CGFloat = 1) {
+                var path = Path()
+                path.addLines(points)
+                context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+            }
+            func arch(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> Path {
+                var path = Path()
+                path.move(to: pt(x, y + height))
+                path.addLine(to: pt(x, y + height * 0.41))
+                path.addCurve(to: pt(x + width, y + height * 0.41), control1: pt(x, y - height * 0.10), control2: pt(x + width, y - height * 0.10))
+                path.addLine(to: pt(x + width, y + height))
+                path.closeSubpath()
+                return path
+            }
+            func polygon(_ points: [CGPoint]) -> Path {
+                var path = Path()
+                path.addLines(points)
+                path.closeSubpath()
+                return path
+            }
+
+            switch theme {
+            case .studio:
+                let wash = Path(ellipseIn: box(0.16, 0.10, 0.93, 0.62))
+                context.fill(wash, with: .radialGradient(Gradient(colors: [light, accent.opacity(0.36), .clear]),
+                                                        center: pt(0.63, 0.39), startRadius: 0, endRadius: w * 0.48))
+            case .pearl:
+                wall(arch(0.23, 0.08, 0.68, 0.61), [accent, shade], from: pt(0.3, 0.12), to: pt(0.83, horizon))
+                wall(arch(0.34, 0.15, 0.51, 0.54), [shade, light], from: pt(0.38, 0.20), to: pt(0.84, 0.61))
+            case .titanium:
+                for index in 0..<9 {
+                    let x = CGFloat(index) * 0.095 + 0.19
+                    let panel = polygon([pt(x, 0.12), pt(x + 0.037, 0.10), pt(x + 0.079, horizon), pt(x + 0.031, horizon)])
+                    wall(panel, [light, shade], from: pt(x, 0.15), to: pt(x + 0.06, 0.5))
+                }
+            case .obsidian:
+                let ring = Path(ellipseIn: box(0.12, 0.15, 0.88, 0.28))
+                context.stroke(ring, with: .linearGradient(Gradient(colors: [light, accent, .clear]),
+                                                           startPoint: pt(0.6, 0.10), endPoint: pt(0.6, 0.45)), lineWidth: max(1, w * 0.008))
+            case .jade:
+                wall(Path(box(0.38, 0.13, 0.48, 0.56)), [shade, accent, light], from: pt(0.39, 0.16), to: pt(0.84, horizon))
+                line([pt(0.40, horizon), pt(0.40, 0.16), pt(0.87, 0.16)], light)
+                line([pt(0.57, 0.17), pt(0.57, horizon)], shade)
+            case .glacier:
+                let facet = polygon([pt(0.22, 0), pt(0.85, 0), pt(0.65, horizon), pt(0.36, horizon)])
+                wall(facet, [light, accent, .clear], from: pt(0.27, 0), to: pt(0.75, horizon))
+                let shadow = polygon([pt(1, 0.15), pt(1, horizon), pt(0.49, horizon)])
+                wall(shadow, [shade, .clear], from: pt(0.99, 0.3), to: pt(0.49, horizon))
+            case .amber:
+                let window = Path(box(0.36, 0.12, 0.43, 0.53))
+                wall(window, [light, accent, tint.opacity(0.16)], from: pt(0.57, 0.12), to: pt(0.57, 0.66))
+                line([pt(0.57, 0.12), pt(0.57, 0.65)], base, width: max(1, w * 0.010))
+                line([pt(0.36, 0.39), pt(0.79, 0.39)], base, width: max(1, w * 0.008))
+            case .violet:
+                for index in 0..<3 {
+                    let shift = CGFloat(index) * 0.05
+                    let frame = Path(roundedRect: box(0.35 - shift, 0.15 + shift, 0.55 + 2 * shift, 0.49), cornerRadius: w * 0.035)
+                    context.stroke(frame, with: .linearGradient(Gradient(colors: [light, accent, .clear]),
+                                                               startPoint: pt(0.58, 0.13), endPoint: pt(0.57, horizon)), lineWidth: max(1, w * 0.006))
+                }
+            case .cobalt:
+                let panel = polygon([pt(0.59, 0), pt(1, 0), pt(1, horizon), pt(0.35, horizon)])
+                wall(panel, [accent, tint.opacity(isDay ? 0.40 : 0.12)], from: pt(0.90, 0.13), to: pt(0.37, horizon))
+                line([pt(0.60, 0.1), pt(0.38, horizon)], light)
+            case .gallery:
+                wall(Path(box(0.48, 0.05, 0.52, 0.64)), [accent, shade], from: pt(0.95, 0.07), to: pt(0.49, horizon))
+                wall(Path(box(0.57, 0.16, 0.36, 0.36)), [shade, light], from: pt(0.63, 0.17), to: pt(0.94, 0.56))
+            case .retro:
+                let sun = Path(ellipseIn: box(0.45, 0.11, 0.32, min(0.50, w / h * 0.32)))
+                wall(sun, [light, accent, tint.opacity(0.10)], from: pt(0.62, 0.11), to: pt(0.62, 0.62))
+                line([pt(0.11, 0.60), pt(0.89, 0.60)], tint.opacity(0.37))
+            case .concrete:
+                wall(Path(box(0.28, 0, 0.43, horizon)), [shade, .clear], from: pt(0.28, 0.3), to: pt(0.71, 0.3))
+                for x in [0.27, 0.50, 0.72, 0.92] {
+                    line([pt(x, 0), pt(x, horizon)], shade.opacity(0.55))
+                    context.fill(Path(ellipseIn: box(x + 0.016, 0.23, 0.006, 0.007)), with: .color(shade))
+                }
+            }
+
+            wall(Path(box(0, horizon, 1, 1 - horizon)), [base, tint.opacity(isDay ? 0.32 : 0.19), base],
+                 from: pt(0.55, horizon), to: pt(0.55, 1))
+            let pool = Path(ellipseIn: box(0.03, 0.63, 0.94, 0.33))
+            let floorGlow = tint.opacity(isDay ? 0.29 : 0.17)
+            context.fill(pool, with: .radialGradient(Gradient(colors: [floorGlow, .clear]),
+                                                     center: pt(0.50, 0.75), startRadius: 0, endRadius: w * 0.37))
+        }
     }
 }
 
@@ -166,7 +232,6 @@ struct VehicleGarageView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showsAppearance = false
-    @State private var showsCabinControls = false
     @State private var cabin = HighlandCabin()
     @AppStorage("NinePlus.garage.stageBackdrop") private var backdrop: GarageBackdrop = .studio
     @AppStorage("NinePlus.garage.lighting") private var lighting: GarageLighting = .automatic
@@ -245,11 +310,6 @@ struct VehicleGarageView: View {
             footer(isDay: isDay)
                 .padding(.horizontal, 18)
                 .padding(.bottom, 17)
-            if !chargingPage && showsCabinControls && !isDriving {
-                cabinControls(isDay: isDay)
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 16)
-            }
         }
         .frame(maxWidth: .infinity)
         .background { backdrop }
@@ -257,10 +317,13 @@ struct VehicleGarageView: View {
 
     private func carStage(isDay: Bool) -> GarageCarStage {
         let onPanelTap: ((HighlandPanel) -> Void)?
+        let screenTap: (() -> Void)?
         if chargingPage || isDriving {
             onPanelTap = nil
+            screenTap = nil
         } else {
             onPanelTap = { panel in togglePanel(panel) }
+            screenTap = { cabin.screenOn.toggle() }
         }
         return GarageCarStage(
             appearance: appearance,
@@ -271,7 +334,8 @@ struct VehicleGarageView: View {
             isCharging: isCharging,
             entranceID: entranceID,
             cabin: isDriving ? HighlandCabin() : cabin,
-            onPanelTap: onPanelTap
+            onPanelTap: onPanelTap,
+            onScreenTap: screenTap
         )
     }
 
@@ -360,28 +424,9 @@ struct VehicleGarageView: View {
                 } else {
                     Text("预估续航 \(state.localEstimatedMileageText)")
                 }
-            } else {
-                HStack(spacing: 6) {
-                    Label(isDriving ? "拖动旋转" : "点绿点开合 · 拖动旋转", systemImage: "rotate.3d")
-                    Spacer(minLength: 5)
-                    Button {
-                        showsCabinControls.toggle()
-                    } label: {
-                        Label("车模控制", systemImage: showsCabinControls ? "chevron.up" : "chevron.down")
-                            .labelStyle(.titleAndIcon)
-                            .padding(.horizontal, 11)
-                            .frame(minHeight: 44)
-                            .background(ink(isDay).opacity(0.10), in: .capsule)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isDriving)
-                    .opacity(isDriving ? 0.45 : 1)
-                    .accessibilityValue(isDriving ? "行驶中不可用" : showsCabinControls ? "已展开" : "已折叠")
-                }
-                if weather == .ice {
-                    Label("路面结冰风险", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(Color(uiColor: GaragePaint.color(isDay ? 0x82501A : 0xFFD280)))
-                }
+            } else if weather == .ice {
+                Label("路面结冰风险", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Color(uiColor: GaragePaint.color(isDay ? 0x82501A : 0xFFD280)))
             }
         }
         .font(.footnote.weight(.semibold))
@@ -396,35 +441,6 @@ struct VehicleGarageView: View {
         } else {
             cabin.openPanels.insert(panel)
         }
-    }
-
-    private func cabinControls(isDay: Bool) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 134 : 85), spacing: 7)], spacing: 7) {
-            ForEach(HighlandPanel.allCases) { panel in
-                let opened = cabin.openPanels.contains(panel)
-                cabinButton(panel.title, image: panel == .frunk ? "car.front.fill" : panel == .trunk ? "car.rear.fill" : "door.left.hand.open",
-                            isDay: isDay, selected: opened, value: opened ? "已打开" : "已关闭") {
-                    togglePanel(panel)
-                }
-            }
-            cabinButton("中控屏", image: "display", isDay: isDay, selected: cabin.screenOn, value: cabin.screenOn ? "已点亮" : "已熄灭") {
-                cabin.screenOn.toggle()
-            }
-        }
-    }
-
-    private func cabinButton(_ title: String, image: String, isDay: Bool, selected: Bool, value: String,
-                             action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: image)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(selected ? Color(uiColor: GaragePaint.color(isDay ? 0x08634A : 0xA3FFD6)) : ink(isDay))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(ink(isDay).opacity(selected ? 0.14 : 0.08), in: .rect(cornerRadius: 12))
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(value)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var timeToCharge: some View {
@@ -450,6 +466,7 @@ private struct GarageCarStage: View {
     var entranceID: String? = nil
     var cabin = HighlandCabin()
     var onPanelTap: ((HighlandPanel) -> Void)? = nil
+    var onScreenTap: (() -> Void)? = nil
 
     var body: some View {
         let weather = appearance.weather(liveWeather)
@@ -466,7 +483,8 @@ private struct GarageCarStage: View {
             livery: appearance.livery,
             caliper: appearance.caliper,
             cabin: cabin,
-            onPanelTap: onPanelTap
+            onPanelTap: onPanelTap,
+            onScreenTap: onScreenTap
         )
         .mask {
             LinearGradient(stops: [
@@ -505,6 +523,7 @@ private struct GarageAppearanceView: View {
     }
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dismiss) private var dismiss
     @Environment(\.self) private var environment
     @State private var draft: GarageAppearance
@@ -523,37 +542,18 @@ private struct GarageAppearanceView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                TimelineView(.everyMinute) { timeline in
-                    let isDay = draft.lighting.isDay(at: timeline.date, weather: liveWeather, colorScheme: colorScheme)
-                    Group {
-                        if previewReady {
-                            GarageCarStage(appearance: draft, liveWeather: liveWeather, isDay: isDay)
-                        } else {
-                            ProgressView().tint(isDay ? .black : .white)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .accessibilityLabel("正在载入车模")
-                        }
-                    }
-                        .frame(height: 288)
-                        .background { GarageStageBackdrop(appearance: draft, liveWeather: liveWeather, isDay: isDay) }
-                        .clipShape(.rect(cornerRadius: 24))
-                        .overlay(alignment: .bottomLeading) {
-                            Label(draft.backdrop.title, systemImage: "rotate.3d")
-                                .font(.caption.weight(.semibold))
-                                .padding(12)
-                                .foregroundStyle(isDay ? .black : .white)
-                                .allowsHitTesting(false)
-                        }
-                        .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.09)).allowsHitTesting(false) }
-                }
-                Picker("外观类别", selection: $panel) {
-                    ForEach(Panel.allCases) { panel in Text(panel.rawValue).tag(panel) }
-                }
-                .pickerStyle(.segmented)
+        VStack(spacing: 10) {
+            preview
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+            Picker("外观类别", selection: $panel) {
+                ForEach(Panel.allCases) { panel in Text(panel.rawValue).tag(panel) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 18)
 
-                VStack(alignment: .leading, spacing: 16) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
                     switch panel {
                     case .scene: sceneControls
                     case .weather: weatherControls
@@ -562,9 +562,10 @@ private struct GarageAppearanceView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
+            .id(panel)
         }
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .task {
@@ -594,41 +595,76 @@ private struct GarageAppearanceView: View {
         }
     }
 
+    private var preview: some View {
+        TimelineView(.everyMinute) { timeline in
+            previewCard(isDay: draft.lighting.isDay(at: timeline.date, weather: liveWeather, colorScheme: colorScheme))
+        }
+    }
+
+    private func previewCard(isDay: Bool) -> some View {
+        let stage = GarageCarStage(appearance: draft, liveWeather: liveWeather, isDay: isDay)
+        let backdrop = GarageStageBackdrop(appearance: draft, liveWeather: liveWeather, isDay: isDay)
+        return Group {
+            if previewReady {
+                stage
+            } else {
+                ProgressView().tint(isDay ? .black : .white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityLabel("正在载入车模")
+            }
+        }
+        .frame(maxWidth: verticalSizeClass == .compact ? 340 : 600)
+        .frame(height: verticalSizeClass == .compact ? 128 : 252)
+        .background { backdrop }
+        .clipShape(.rect(cornerRadius: 24))
+        .overlay(alignment: .bottomLeading) {
+            Text(panel == .trim ? draft.livery.title : draft.backdrop.title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(isDay ? .black : .white)
+                .padding(12)
+                .allowsHitTesting(false)
+        }
+        .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.12)).allowsHitTesting(false) }
+    }
+
     private var sceneControls: some View {
         Group {
-            ScrollView(.horizontal) {
-                HStack(spacing: 10) {
-                    ForEach(GarageBackdrop.allCases) { backdrop in
-                        let selected = draft.backdrop == backdrop
-                        Button {
-                            draft.backdrop = backdrop
-                        } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                GarageStudioArt(theme: backdrop, isDay: draft.lighting.isDay(at: Date(), weather: liveWeather, colorScheme: colorScheme))
-                                    .frame(width: 108, height: 70)
-                                    .clipShape(.rect(cornerRadius: 9))
-                                HStack {
-                                    Text(backdrop.title)
-                                    Spacer(minLength: 0)
-                                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(selectionTint) }
-                                }
-                                .font(.caption.weight(.semibold))
-                            }
-                            .padding(5)
-                            .background(.primary.opacity(0.06), in: .rect(cornerRadius: 14))
-                            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(selected ? selectionTint : .primary.opacity(0.12)) }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                    }
-                }
-            }
-            .scrollIndicators(.hidden)
             Picker("场景光线", selection: $draft.lighting) {
                 ForEach(GarageLighting.allCases) { lighting in Text(lighting.title).tag(lighting) }
             }
             .pickerStyle(.segmented)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 10)], spacing: 10) {
+                ForEach(GarageBackdrop.allCases) { backdrop in
+                    sceneOption(backdrop)
+                }
+            }
         }
+    }
+
+    private func sceneOption(_ backdrop: GarageBackdrop) -> some View {
+        let selected = draft.backdrop == backdrop
+        let isDay = draft.lighting.isDay(at: Date(), weather: liveWeather, colorScheme: colorScheme)
+        return Button {
+            draft.backdrop = backdrop
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                GarageStudioArt(theme: backdrop, isDay: isDay)
+                    .aspectRatio(1.65, contentMode: .fit)
+                    .clipShape(.rect(cornerRadius: 9))
+                HStack(spacing: 4) {
+                    Text(backdrop.title)
+                    Spacer(minLength: 0)
+                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(selectionTint) }
+                }
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 3)
+            }
+            .padding(6)
+            .background(.primary.opacity(selected ? 0.08 : 0.04), in: .rect(cornerRadius: 15))
+            .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(selected ? selectionTint : .primary.opacity(0.12)) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var weatherControls: some View {
@@ -704,16 +740,48 @@ private struct GarageAppearanceView: View {
     }
 
     private var trimControls: some View {
-        Group {
-            Picker("车身拉花", selection: $draft.livery) {
-                ForEach(GarageLivery.allCases) { livery in Text(livery.title).tag(livery) }
+        VStack(alignment: .leading, spacing: 12) {
+            Text("车身拉花").font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
+                ForEach(GarageLivery.allCases) { livery in
+                    liveryOption(livery)
+                }
             }
-            .pickerStyle(.menu)
+            Text("制动卡钳").font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
             Picker("制动卡钳", selection: $draft.caliper) {
                 ForEach(GarageCaliper.allCases) { caliper in Text(caliper.title).tag(caliper) }
             }
             .pickerStyle(.segmented)
         }
+    }
+
+    private func liveryOption(_ livery: GarageLivery) -> some View {
+        let isSelected = draft.livery == livery
+        return Button {
+            draft.livery = livery
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Image(livery.previewAsset)
+                    .resizable()
+                    .aspectRatio(2.35, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .background(.gray.opacity(colorScheme == .dark ? 0.23 : 0.13), in: .rect(cornerRadius: 10))
+                    .accessibilityHidden(true)
+                HStack(spacing: 4) {
+                    Text(livery.title)
+                    Spacer(minLength: 0)
+                    if isSelected { Image(systemName: "checkmark.circle.fill").foregroundStyle(selectionTint) }
+                }
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 3)
+            }
+            .padding(6)
+            .padding(.bottom, 2)
+            .background(.primary.opacity(isSelected ? 0.08 : 0.04), in: .rect(cornerRadius: 15))
+            .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(isSelected ? selectionTint : .primary.opacity(0.12)) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var paint: Binding<Color> {
@@ -737,24 +805,27 @@ enum GaragePaint {
     }
 }
 
-// The paint UVs in the bundled model wrap across the hood and around both flanks.
+// The model wraps this texture around the body. U runs from the tail to the nose.
+// V=0.5 is the centerline and V=0.25 and 0.75 are the visible door faces.
 enum GarageLivery: String, CaseIterable, Identifiable {
     case plain, sprint, touring, apex, tide, copper, prism, circuit, heritage, pulse, frost
 
     var id: Self { self }
+    var previewAsset: String { "LiveryPreview-\(rawValue)" }
+
     var title: String {
         switch self {
-        case .plain: "无拉花"
-        case .sprint: "双线竞速"
-        case .touring: "旅行腰线"
-        case .apex: "弯心切线"
-        case .tide: "潮汐斜纹"
-        case .copper: "赤铜侧裙"
-        case .prism: "棱镜拼色"
-        case .circuit: "赛道棋格"
-        case .heritage: "复古三色"
-        case .pulse: "荧光脉冲"
-        case .frost: "冰蓝渐变"
+        case .plain: "原色车漆"
+        case .sprint: "液态铬银"
+        case .touring: "午夜电台"
+        case .apex: "街头闪电"
+        case .tide: "青柠涂鸦"
+        case .copper: "橘猫出逃"
+        case .prism: "糖果魔方"
+        case .circuit: "像素幽灵"
+        case .heritage: "复古漫画"
+        case .pulse: "霓虹夜跑"
+        case .frost: "极地豹纹"
         }
     }
 
@@ -770,72 +841,135 @@ enum GarageLivery: String, CaseIterable, Identifiable {
             context.setFillColor(paint.cgColor)
             context.fill(CGRect(origin: .zero, size: size))
             context.scaleBy(x: size.width, y: size.height)
-            func band(_ y: CGFloat, _ width: CGFloat, _ hex: Int) {
-                context.setFillColor(GaragePaint.color(hex).cgColor)
-                context.fill(CGRect(x: 0, y: y, width: 1, height: width))
+            drawDecals(in: context)
+        }
+    }
+
+    private func drawDecals(in context: CGContext) {
+        let ink = 0x1D2031, cream = 0xFFF0DA
+        func polygon(_ hex: Int, _ coordinates: [(CGFloat, CGFloat)]) {
+            context.setFillColor(GaragePaint.color(hex).cgColor)
+            context.beginPath()
+            context.addLines(between: coordinates.map { CGPoint(x: $0.0, y: $0.1) })
+            context.closePath()
+            context.fillPath()
+        }
+        func oval(_ hex: Int, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) {
+            context.setFillColor(GaragePaint.color(hex).cgColor)
+            context.fillEllipse(in: CGRect(x: x, y: y, width: width, height: height))
+        }
+        func swoosh(_ hex: Int, _ offset: CGFloat = 0) {
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: 0.07, y: 0.22 + offset))
+            path.addCurve(to: CGPoint(x: 0.88, y: 0.33 + offset),
+                          control1: CGPoint(x: 0.50, y: 0.40 + offset), control2: CGPoint(x: 0.52, y: 0.22 + offset))
+            path.addCurve(to: CGPoint(x: 0.07, y: 0.22 + offset),
+                          control1: CGPoint(x: 0.57, y: 0.30 + offset), control2: CGPoint(x: 0.48, y: 0.41 + offset))
+            context.addPath(path)
+            context.setFillColor(GaragePaint.color(hex).cgColor)
+            context.fillPath()
+        }
+        func star(_ hex: Int, _ x: CGFloat, _ y: CGFloat, _ radius: CGFloat) {
+            let ry = radius * 0.68
+            polygon(hex, [(x - radius, y), (x - radius * 0.22, y - ry * 0.22), (x, y - ry),
+                          (x + radius * 0.22, y - ry * 0.22), (x + radius, y), (x + radius * 0.22, y + ry * 0.22),
+                          (x, y + ry), (x - radius * 0.22, y + ry * 0.22)])
+        }
+        if self == .apex {
+            polygon(0xF58245, [(0.74, 0.49), (1, 0.45), (1, 0.55), (0.84, 0.52), (0.90, 0.51)])
+        } else if self == .pulse {
+            star(0xBB6BFF, 0.88, 0.50, 0.069)
+        }
+        for mirror in [false, true] {
+            context.saveGState()
+            if mirror {
+                context.translateBy(x: 0, y: 1)
+                context.scaleBy(x: 1, y: -1)
             }
-            func flanks(_ color: Int, _ points: [CGPoint]) {
-                context.setFillColor(GaragePaint.color(color).cgColor)
-                for mirror in [false, true] {
-                    context.beginPath()
-                    context.addLines(between: points.map { CGPoint(x: $0.x, y: mirror ? 1 - $0.y : $0.y) })
-                    context.closePath()
-                    context.fillPath()
-                }
-            }
-            let white = 0xF4F0E5, slate = 0x212936
-            let luminance = ((hex >> 16 & 255) * 3 + (hex >> 8 & 255) * 6 + (hex & 255)) / 10
-            let contrast = luminance > 140 ? slate : white
             switch self {
             case .plain: break
             case .sprint:
-                band(0.417, 0.064, contrast)
-                band(0.519, 0.064, contrast)
+                swoosh(0x182736, -0.012)
+                swoosh(0x2D5875, 0.005)
+                swoosh(0xABC9DC, 0.022)
+                swoosh(0xF0F8FF, 0.030)
+                star(0x6889A7, 0.48, 0.306, 0.038)
+                star(0x7D9CB5, 0.61, 0.342, 0.018)
             case .touring:
-                band(0.280, 0.037, contrast)
-                band(0.683, 0.037, contrast)
-                band(0.263, 0.008, 0xE88857)
-                band(0.729, 0.008, 0xE88857)
+                polygon(0x24263F, [(0, 0.32), (0.22, 0.35), (0.65, 0.26), (0.87, 0.24), (1, 0.27), (1, 0.16), (0, 0.16)])
+                for index in 0..<18 {
+                    let x = 0.25 + CGFloat(index) * 0.026
+                    let height = 0.016 + abs(sin(Double(index) * 0.77)) * 0.055
+                    let y = 0.246 - height / 2
+                    context.setFillColor(GaragePaint.color(index.isMultiple(of: 3) ? 0xD78CF8 : 0x55CBDB).cgColor)
+                    context.fill(CGRect(x: x, y: y, width: 0.010, height: height))
+                }
+                star(0xE7DCFC, 0.77, 0.282, 0.033)
             case .apex:
-                flanks(0xBF253D, [CGPoint(x: 0.05, y: 0.20), CGPoint(x: 0.32, y: 0.20), CGPoint(x: 0.77, y: 0.39), CGPoint(x: 0.62, y: 0.39)])
-                flanks(white, [CGPoint(x: 0.08, y: 0.18), CGPoint(x: 0.33, y: 0.18), CGPoint(x: 0.74, y: 0.35), CGPoint(x: 0.70, y: 0.35)])
+                polygon(ink, [(0.05, 0.16), (0.41, 0.35), (0.62, 0.34), (0.54, 0.29), (0.93, 0.30), (0.59, 0.14)])
+                polygon(0xFF7738, [(0.14, 0.185), (0.43, 0.328), (0.57, 0.325), (0.48, 0.269), (0.87, 0.284), (0.55, 0.182)])
+                polygon(cream, [(0.29, 0.22), (0.43, 0.31), (0.50, 0.31), (0.42, 0.255), (0.68, 0.268), (0.52, 0.224)])
             case .tide:
-                for index in 0..<4 {
-                    let x = CGFloat(index) * 0.15 + 0.12
-                    flanks(index.isMultiple(of: 2) ? 0x166C86 : 0x61CBCB, [CGPoint(x: x, y: 0.16), CGPoint(x: x + 0.08, y: 0.16), CGPoint(x: x + 0.21, y: 0.36), CGPoint(x: x + 0.16, y: 0.36)])
+                swoosh(ink, -0.052)
+                swoosh(0x6EEC9C, -0.045)
+                swoosh(0xC7F750, -0.021)
+                for (x, y, radius) in [(0.27, 0.30, 0.05), (0.47, 0.31, 0.026), (0.58, 0.24, 0.048), (0.70, 0.29, 0.032)] {
+                    star(0x358D70, x, y, radius)
                 }
             case .copper:
-                band(0, 0.242, 0x663627)
-                band(0.758, 0.242, 0x663627)
-                band(0.242, 0.021, 0xF4A368)
-                band(0.737, 0.021, 0xF4A368)
+                swoosh(0xDB8269, -0.065)
+                // The sill cuts off the low-V part of the door texture.
+                context.translateBy(x: 0, y: 0.035)
+                oval(ink, 0.40, 0.235, 0.23, 0.109)
+                polygon(ink, [(0.410, 0.266), (0.420, 0.354), (0.483, 0.323), (0.553, 0.330), (0.600, 0.354), (0.621, 0.270)])
+                oval(0xF99D54, 0.408, 0.241, 0.214, 0.096)
+                polygon(0xF99D54, [(0.420, 0.268), (0.429, 0.343), (0.488, 0.315), (0.546, 0.322), (0.593, 0.343), (0.613, 0.273)])
+                oval(cream, 0.455, 0.246, 0.115, 0.040)
+                oval(ink, 0.461, 0.282, 0.017, 0.012)
+                oval(ink, 0.549, 0.282, 0.017, 0.012)
+                oval(ink, 0.502, 0.264, 0.022, 0.010)
+                star(0xD56272, 0.69, 0.307, 0.032)
+                star(0xD56272, 0.32, 0.279, 0.023)
             case .prism:
-                flanks(0x563995, [CGPoint(x: 0, y: 0.16), CGPoint(x: 0.58, y: 0.16), CGPoint(x: 0.42, y: 0.38), CGPoint(x: 0, y: 0.31)])
-                flanks(0xC065AC, [CGPoint(x: 0.44, y: 0.29), CGPoint(x: 0.73, y: 0.15), CGPoint(x: 1, y: 0.25), CGPoint(x: 0.90, y: 0.33)])
+                polygon(0xAD7AE4, [(0, 0.20), (0.25, 0.32), (0.44, 0.26), (0.37, 0.17)])
+                polygon(0xE981AA, [(0.28, 0.34), (0.55, 0.32), (0.62, 0.23), (0.44, 0.22)])
+                polygon(0xF1AE62, [(0.55, 0.32), (0.80, 0.34), (0.93, 0.27), (0.63, 0.23)])
+                polygon(0x66C2BE, [(0.43, 0.21), (0.62, 0.22), (0.75, 0.14), (0.55, 0.12)])
+                star(0xFFF3DD, 0.57, 0.27, 0.052)
             case .circuit:
-                for column in 0..<9 {
-                    let x = 0.19 + CGFloat(column) * 0.065
-                    let y: CGFloat = column.isMultiple(of: 2) ? 0.24 : 0.29
-                    flanks(contrast, [CGPoint(x: x, y: y), CGPoint(x: x + 0.065, y: y), CGPoint(x: x + 0.065, y: y + 0.05), CGPoint(x: x, y: y + 0.05)])
-                }
-            case .heritage:
-                band(0.395, 0.058, 0x286C93)
-                band(0.453, 0.074, white)
-                band(0.527, 0.058, 0xA52C3D)
-            case .pulse:
-                flanks(0x273127, [CGPoint(x: 0, y: 0.12), CGPoint(x: 1, y: 0.13), CGPoint(x: 1, y: 0.22), CGPoint(x: 0.49, y: 0.345), CGPoint(x: 0.39, y: 0.275), CGPoint(x: 0, y: 0.295)])
-                flanks(0xADF540, [CGPoint(x: 0, y: 0.28), CGPoint(x: 0.39, y: 0.26), CGPoint(x: 0.49, y: 0.33), CGPoint(x: 1, y: 0.21), CGPoint(x: 1, y: 0.23), CGPoint(x: 0.49, y: 0.35), CGPoint(x: 0.39, y: 0.28), CGPoint(x: 0, y: 0.30)])
-            case .frost:
-                if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [GaragePaint.color(0x2E87BD).cgColor, paint.cgColor] as CFArray, locations: [0, 1]) {
-                    for mirror in [false, true] {
-                        context.saveGState()
-                        context.clip(to: CGRect(x: 0, y: mirror ? 0.50 : 0, width: 1, height: 0.50))
-                        context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: mirror ? 0.79 : 0.21),
-                                                   end: CGPoint(x: 0, y: mirror ? 0.62 : 0.38), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-                        context.restoreGState()
+                polygon(0x684FC6, [(0.12, 0.17), (0.24, 0.325), (0.67, 0.325), (0.72, 0.27), (0.84, 0.25), (0.84, 0.18)])
+                let sprite = ["..####..", ".######.", "##.##.##", "##.##.##", "########", "########", "##.##.##", "#...#..#"]
+                for (row, pixels) in sprite.enumerated() {
+                    for (column, pixel) in pixels.enumerated() where pixel == "#" {
+                        context.setFillColor(GaragePaint.color(0xB7FAE5).cgColor)
+                        context.fill(CGRect(x: 0.43 + CGFloat(column) * 0.024, y: 0.338 - CGFloat(row) * 0.013, width: 0.024, height: 0.013))
                     }
                 }
+                star(0xFFD496, 0.32, 0.275, 0.026)
+                star(0xFFD496, 0.68, 0.287, 0.024)
+            case .heritage:
+                polygon(ink, [(0.09, 0.19), (0.2, 0.30), (0.34, 0.26), (0.41, 0.36), (0.50, 0.31), (0.59, 0.35), (0.59, 0.29), (0.89, 0.27), (0.73, 0.22), (0.80, 0.17)])
+                polygon(0xEAB655, [(0.13, 0.20), (0.22, 0.285), (0.35, 0.25), (0.42, 0.34), (0.50, 0.296), (0.57, 0.329), (0.56, 0.278), (0.83, 0.263), (0.70, 0.224), (0.75, 0.18)])
+                for row in 0..<3 {
+                    for column in 0..<8 {
+                        oval(0xB6645D, 0.27 + CGFloat(column) * 0.020, 0.208 + CGFloat(row) * 0.011, 0.007, 0.0045)
+                    }
+                }
+                star(cream, 0.51, 0.25, 0.055)
+            case .pulse:
+                polygon(0x292240, [(0, 0.16), (1, 0.16), (1, 0.30), (0.66, 0.25), (0.50, 0.34), (0.36, 0.26), (0, 0.29)])
+                swoosh(0xC355E9, -0.047)
+                swoosh(0xFC94DB, -0.035)
+                swoosh(0x56DFD9, -0.020)
+                star(0xF9CDFA, 0.61, 0.28, 0.028)
+            case .frost:
+                polygon(0x6EACBF, [(0, 0.13), (1, 0.13), (0.78, 0.29), (0.61, 0.26), (0.43, 0.36), (0.20, 0.34), (0, 0.29)])
+                for (x, y, width) in [(0.19, 0.265, 0.075), (0.26, 0.304, 0.054), (0.29, 0.237, 0.070), (0.36, 0.278, 0.069), (0.42, 0.316, 0.056), (0.45, 0.230, 0.071), (0.52, 0.268, 0.061), (0.59, 0.211, 0.051), (0.62, 0.246, 0.058), (0.70, 0.214, 0.060)] {
+                    oval(0x254D61, x, y, width, width * 0.52)
+                    oval(0xBDE7E9, x + width * 0.22, y + width * 0.13, width * 0.64, width * 0.28)
+                }
             }
+            context.restoreGState()
         }
     }
 }
