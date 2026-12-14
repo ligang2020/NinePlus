@@ -3,10 +3,11 @@ import SwiftUI
 import MapKit
 
 /// The primary app shell follows the supplied premium mobility reference: a
-/// dark OLED canvas, four focused destinations, and electric-blue energy
-/// signals. Existing data and vehicle-control services stay untouched.
+/// dark canvas, five destinations, and electric-blue energy indicators.
 struct EliteMobilityShell: View {
     @ObservedObject var model: NinebotViewModel
+    @StateObject private var weatherModel = NinebotWeatherModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var selectedTab: EliteMobilityTab = .home
     @State private var showsSettings = false
@@ -22,6 +23,7 @@ struct EliteMobilityShell: View {
                     NavigationStack {
                         EliteHomeView(
                             model: model,
+                            weatherModel: weatherModel,
                             onOpenRecords: { selectedTab = .records },
                             onOpenCharge: { selectedTab = .charge },
                             onOpenMap: { selectedTab = .map },
@@ -36,9 +38,19 @@ struct EliteMobilityShell: View {
                             .navigationBarTitleDisplayMode(.inline)
                             .toolbarBackground(Color.eliteBackground, for: .navigationBar)
                     }
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        EliteWeatherSummary(model: weatherModel, location: model.dashboard.primaryVehicle?.state.locationDescription)
+                            .padding(.horizontal, 16).padding(.top, 5)
+                    }
+                case .dash:
+                    NavigationStack { NinebotDashCockpitView(model: model, weatherModel: weatherModel) }
                 case .charge:
-                    EliteChargeView(model: model) {
+                    EliteChargeView(model: model, weatherModel: weatherModel) {
                         selectedTab = .home
+                    }
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        EliteWeatherSummary(model: weatherModel, location: model.dashboard.primaryVehicle?.state.locationDescription)
+                            .padding(.horizontal, 16).padding(.top, 5)
                     }
                 case .records:
                     NavigationStack {
@@ -57,12 +69,26 @@ struct EliteMobilityShell: View {
                             .toolbarBackground(Color.teslaPageBackground, for: .navigationBar)
                             .toolbarBackground(.visible, for: .navigationBar)
                     }
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        EliteWeatherSummary(model: weatherModel, location: model.dashboard.primaryVehicle?.state.locationDescription)
+                            .padding(.horizontal, 16).padding(.top, 5)
+                    }
                 }
+            }
+        }
+        .task(id: weatherRefreshKey) {
+            guard scenePhase == .active else { return }
+            let coordinate = weatherCoordinate
+            await weatherModel.refresh(for: coordinate)
+            guard coordinate != nil else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(600)) } catch { return }
+                await weatherModel.refresh(for: coordinate)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             EliteTabBar(selectedTab: $selectedTab)
-                .padding(.horizontal, 28)
+                .padding(.horizontal, 14)
                 .padding(.bottom, 8)
         }
         .sheet(isPresented: $showsSettings) {
@@ -71,15 +97,57 @@ struct EliteMobilityShell: View {
                     .navigationTitle("设置")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbarBackground(Color.eliteBackground, for: .navigationBar)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            NavigationLink {
+                                EliteSourcesView()
+                            } label: {
+                                Image(systemName: "info.circle")
+                            }
+                            .accessibilityLabel("关于和数据来源")
+                        }
+                    }
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var weatherCoordinate: CLLocationCoordinate2D? {
+        guard let state = model.dashboard.primaryVehicle?.state,
+              let latitude = state.latitude, let longitude = state.longitude,
+              (-90...90).contains(latitude), (-180...180).contains(longitude),
+              latitude != 0 || longitude != 0 else { return nil }
+        return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    private var weatherRefreshKey: String {
+        guard let coordinate = weatherCoordinate else { return "\(scenePhase)-no-location" }
+        let vehicleID = model.dashboard.primaryVehicle?.vehicle.sn ?? ""
+        return "\(scenePhase):\(vehicleID):\((coordinate.latitude * 100).rounded()):\((coordinate.longitude * 100).rounded())"
+    }
+}
+
+private struct EliteSourcesView: View {
+    var body: some View {
+        List {
+            Section("3D 车辆展示") {
+                Link("Tesla Model 3 Highland · RBLXSupercars", destination: URL(string: "https://github.com/ligang2020/NinePlus/blob/v56/docs/highland-asset.md")!)
+                Link("Creative Commons BY 4.0", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
+                Text("NinePlus 对车模进行了独立车轮、车灯和材质适配。")
+            }
+            Section("天气数据") {
+                Link("Open-Meteo", destination: URL(string: "https://open-meteo.com/")!)
+                Text("使用精确到两位小数的车辆 GPS 坐标查询地区天气。恶劣天气提示基于天气模型，路况请以当地实况为准。")
+            }
+        }
+        .navigationTitle("关于和数据来源")
     }
 }
 
 private enum EliteMobilityTab: CaseIterable, Hashable {
     case home
     case map
+    case dash
     case charge
     case records
 
@@ -87,6 +155,7 @@ private enum EliteMobilityTab: CaseIterable, Hashable {
         switch self {
         case .home: return "首页"
         case .map: return "地图"
+        case .dash: return "仪表"
         case .charge: return "充电"
         case .records: return "记录"
         }
@@ -96,9 +165,76 @@ private enum EliteMobilityTab: CaseIterable, Hashable {
         switch self {
         case .home: return "house.fill"
         case .map: return "location.fill"
+        case .dash: return "gauge.with.dots.needle.67percent"
         case .charge: return "bolt.batteryblock.fill"
         case .records: return "clock.arrow.trianglehead.counterclockwise.rotate.90"
         }
+    }
+}
+
+struct EliteWeatherSummary: View {
+    @ObservedObject var model: NinebotWeatherModel
+    var location: String?
+
+    private var weather: NinebotWeather? { model.weather }
+    private var condition: TeslaWeather { weather?.condition ?? .cloudy }
+    private var isHazardous: Bool { weather?.isHazardous == true }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: condition.systemImage)
+                .symbolRenderingMode(.multicolor)
+                .font(.system(size: 23, weight: .semibold))
+                .foregroundStyle(condition.tint)
+                .frame(width: 36, height: 36)
+                .background(condition.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(location.flatMap { $0.isEmpty ? nil : $0 } ?? "车辆 GPS 天气")
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                    if let weather {
+                        Text("·")
+                        Text(weather.title)
+                            .foregroundStyle(isHazardous ? Color.eliteWarning : Color.elitePrimaryText)
+                    }
+                    if model.isLoading {
+                        ProgressView().controlSize(.mini)
+                    }
+                }
+                .foregroundStyle(Color.elitePrimaryText)
+
+                if let weather {
+                    Text("\(weather.temperature.formatted(.number.precision(.fractionLength(0))))°C · 风速 \(weather.windSpeed.formatted(.number.precision(.fractionLength(0)))) km/h · \(model.message ?? "Open-Meteo")")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Color.eliteSecondaryText)
+                        .lineLimit(1)
+                } else {
+                    Text(model.message ?? "同步车辆定位后获取实时天气")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Color.eliteSecondaryText)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            if isHazardous {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Color.eliteWarning)
+                    .accessibilityLabel("恶劣天气提醒")
+            }
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10)
+        .background(Color.eliteSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(isHazardous ? Color.eliteWarning.opacity(0.38) : Color.white.opacity(0.07), lineWidth: 1)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -155,6 +291,7 @@ private struct EliteTabBar: View {
 
 private struct EliteHomeView: View {
     @ObservedObject var model: NinebotViewModel
+    @ObservedObject var weatherModel: NinebotWeatherModel
     var onOpenRecords: () -> Void
     var onOpenCharge: () -> Void
     var onOpenMap: () -> Void
@@ -162,7 +299,12 @@ private struct EliteHomeView: View {
 
     @State private var isShowingVehiclePicker = false
     @State private var pendingAction: NinebotVehicleAction?
-    @State private var selectedWeather: TeslaWeather = .rain
+    @State private var selectedWeather: TeslaWeather?
+    @State private var entranceID = 0
+
+    private var presentationWeather: TeslaWeather {
+        selectedWeather ?? weatherModel.weather?.condition ?? .cloudy
+    }
 
     private var snapshot: NinebotVehicleSnapshot? {
         model.dashboard.primaryVehicle
@@ -179,10 +321,12 @@ private struct EliteHomeView: View {
                     onOpenSettings: onOpenSettings
                 )
 
-                if let snapshot {
-                    EliteVehicleStage(snapshot: snapshot, weather: selectedWeather)
+                EliteWeatherSummary(model: weatherModel, location: snapshot?.state.locationDescription)
 
-                    EliteWeatherPicker(selection: $selectedWeather)
+                if let snapshot {
+                    EliteVehicleStage(snapshot: snapshot, weather: presentationWeather, liveWeather: selectedWeather == nil ? weatherModel.weather : nil, entranceID: entranceID)
+
+                    EliteWeatherPicker(selection: $selectedWeather, liveWeather: weatherModel.weather)
 
                     if let message = model.latestVehicleActionMessage {
                         EliteVehicleActionFeedback(
@@ -224,6 +368,7 @@ private struct EliteHomeView: View {
             .padding(.bottom, 112)
         }
         .background(Color.eliteBackground)
+        .onAppear { entranceID += 1 }
         .refreshable {
             await model.refreshDashboard()
         }
@@ -281,11 +426,11 @@ private struct EliteHomeHeader: View {
 
             Button(action: onVehiclePicker) {
                 VStack(spacing: 1) {
-                    Text("Leo's Car")
+                    Text(snapshot?.vehicle.name ?? "NinePlus")
                         .font(.system(size: 24, weight: .bold, design: .rounded))
                         .foregroundStyle(Color.elitePrimaryText)
                         .lineLimit(1)
-                    Text(isRefreshing ? "正在同步车辆数据" : "已连接 · Tesla Model 3 Performance")
+                    Text(isRefreshing ? "正在同步车辆数据" : (snapshot == nil ? "等待连接车辆" : "车辆总览"))
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Color.eliteSecondaryText)
                         .lineLimit(1)
@@ -341,11 +486,13 @@ private func eliteTeslaImageName(for state: NinebotVehicleState, isDay: Bool = e
 private struct EliteVehicleStage: View {
     var snapshot: NinebotVehicleSnapshot
     var weather: TeslaWeather
+    var liveWeather: NinebotWeather?
+    var entranceID: Int
 
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
     private var isCharging: Bool { snapshot.state.isCharging == true }
-    private var isRideActive: Bool { snapshot.state.isRideActive }
+    private var isRideActive: Bool { !isCharging && snapshot.state.isRiding == true }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -353,11 +500,10 @@ private struct EliteVehicleStage: View {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 8) {
                             Circle()
-                                .fill(isCharging ? Color.eliteWarning : Color.eliteSuccess)
+                                .fill(isCharging ? Color.eliteSuccess : Color.elitePrimaryLight)
                                 .frame(width: 8, height: 8)
-                                .shadow(color: (isCharging ? Color.eliteWarning : Color.eliteSuccess).opacity(0.8), radius: 7)
 
-                            Text(isCharging ? "充电中" : (isRideActive ? "行驶中" : "已连接"))
+                            Text(isCharging ? "充电中" : (isRideActive ? "行驶中" : snapshot.state.primaryStatusText))
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(Color.eliteSecondaryText)
                         }
@@ -381,7 +527,7 @@ private struct EliteVehicleStage: View {
                     Spacer(minLength: 0)
 
                     VStack(alignment: .trailing, spacing: 8) {
-                        Text("Model 3 Performance")
+                        Text("Model 3 Highland")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Color.elitePrimaryText)
                             .lineLimit(1)
@@ -415,11 +561,14 @@ private struct EliteVehicleStage: View {
 
                     TeslaModel3SceneView(
                         isDriving: isRideActive,
+                        speed: snapshot.state.currentSpeedKmh,
                         isCharging: isCharging,
-                        weather: weather
+                        weather: weather,
+                        isDay: liveWeather?.isDay ?? NinebotDaylight.isDay(),
+                        entranceID: entranceID
                     )
                     .overlay {
-                        TeslaWeatherOverlay(weather: weather)
+                        TeslaWeatherOverlay(weather: weather, detailed: liveWeather)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                     .accessibilityLabel("Tesla Model 3 三维车辆展示")
@@ -432,7 +581,7 @@ private struct EliteVehicleStage: View {
 
                 HStack(spacing: 8) {
                     Image(systemName: isCharging ? "bolt.fill" : (isRideActive ? "location.fill" : "lock.fill"))
-                    Text(isCharging ? snapshot.state.chargeSummaryText : (isRideActive ? "实时车况已同步" : "车辆已锁定 · 模拟数据"))
+                    Text(isCharging ? snapshot.state.chargeSummaryText : (isRideActive ? snapshot.state.currentSpeedText : "锁车状态 · \(snapshot.state.lockText)"))
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     Text(eliteTime(snapshot.state.updatedAt))
@@ -456,40 +605,35 @@ private struct EliteVehicleStage: View {
 }
 
 private struct EliteWeatherPicker: View {
-    @Binding var selection: TeslaWeather
+    @Binding var selection: TeslaWeather?
+    var liveWeather: NinebotWeather?
 
     var body: some View {
-        HStack(spacing: 8) {
-            ForEach(TeslaWeather.allCases) { weather in
-                Button {
-                    withAnimation(.easeInOut(duration: 0.22)) {
-                        selection = weather
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: weather.systemImage)
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(weather.title)
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                    .foregroundStyle(selection == weather ? weather.tint : Color.eliteSecondaryText)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(
-                        selection == weather ? weather.tint.opacity(0.16) : Color.eliteSurfaceHigh,
-                        in: Capsule()
-                    )
-                    .overlay {
-                        Capsule()
-                            .stroke(selection == weather ? weather.tint.opacity(0.55) : Color.eliteOutline, lineWidth: 0.8)
-                    }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                weatherChoice("实时", icon: "location.fill", tint: liveWeather?.condition.tint ?? Color.elitePrimaryLight, active: selection == nil) { selection = nil }
+                ForEach(TeslaWeather.allCases) { weather in
+                    weatherChoice(weather.title, icon: weather.systemImage, tint: weather.tint, active: selection == weather) { selection = weather }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("天气：\(weather.title)")
-                .accessibilityAddTraits(selection == weather ? .isSelected : [])
             }
+            .padding(.vertical, 2)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityLabel("天气展示选择")
+    }
+
+    private func weatherChoice(_ title: String, icon: String, tint: Color, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 10, weight: .semibold))
+                Text(title).font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(active ? tint : Color.eliteSecondaryText)
+            .padding(.horizontal, 9).padding(.vertical, 8)
+            .background(active ? tint.opacity(0.16) : Color.eliteSurfaceHigh, in: Capsule())
+            .overlay { Capsule().stroke(active ? tint.opacity(0.55) : Color.eliteOutline, lineWidth: 0.8) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
@@ -674,6 +818,12 @@ private struct EliteBatteryCard: View {
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Color.eliteSecondaryText)
                 .lineLimit(2)
+            if state.isCharging == true, let range = eliteFullChargeRange(for: state) {
+                Text("满电预估 \(range.formatted(.number.precision(.fractionLength(0)))) km")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.elitePrimaryLight)
+                    .lineLimit(1)
+            }
         }
         .frame(maxWidth: .infinity, minHeight: 176, alignment: .leading)
         .padding(16)
@@ -946,6 +1096,7 @@ private struct EliteVehiclePicker: View {
 
 private struct EliteChargeView: View {
     @ObservedObject var model: NinebotViewModel
+    @ObservedObject var weatherModel: NinebotWeatherModel
     var onOpenHome: () -> Void
 
     private var snapshot: NinebotVehicleSnapshot? {
@@ -973,7 +1124,7 @@ private struct EliteChargeView: View {
                 }
 
                 if let snapshot {
-                    EliteChargingHero(snapshot: snapshot)
+                    EliteChargingHero(snapshot: snapshot, weatherModel: weatherModel)
                     EliteChargeFacts(snapshot: snapshot)
                     // The chart is part of the native charging screen.
                     EliteChargingPowerCurveCard(
@@ -1008,8 +1159,10 @@ private struct EliteChargeView: View {
 
 private struct EliteChargingHero: View {
     var snapshot: NinebotVehicleSnapshot
+    @ObservedObject var weatherModel: NinebotWeatherModel
 
     private var state: NinebotVehicleState { snapshot.state }
+    private var fullChargeRange: Double? { eliteFullChargeRange(for: state) }
 
     var body: some View {
         VStack(spacing: 18) {
@@ -1023,23 +1176,17 @@ private struct EliteChargingHero: View {
                         )
                     )
 
-                TimelineView(.periodic(from: .now, by: 60)) { timeline in
-                    Image(eliteTeslaImageName(for: state, isDay: eliteIsDay(at: timeline.date)))
-                        .resizable()
-                        .scaledToFill()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .overlay {
-                            LinearGradient(
-                                colors: [.clear, Color.eliteSurfaceLowest.opacity(0.52)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        }
-                        .clipped()
+                TeslaModel3SceneView(
+                    isDriving: false,
+                    speed: nil,
+                    isCharging: state.isCharging == true,
+                    weather: weatherModel.weather?.condition,
+                    isDay: weatherModel.weather?.isDay ?? NinebotDaylight.isDay()
+                )
+                .overlay {
+                    TeslaWeatherOverlay(weather: weatherModel.weather?.condition ?? .cloudy, detailed: weatherModel.weather)
                 }
-
-                EliteGridGlow()
-                    .opacity(0.14)
+                .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
             }
             .frame(height: 230)
             .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
@@ -1080,7 +1227,14 @@ private struct EliteChargingHero: View {
                 HStack {
                     Text("当前电量")
                     Spacer()
-                    Text(state.isCharging == true ? "预计充满 \(state.estimatedFullChargeTimeText)" : "预计续航 \(state.enduranceText)")
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(state.isCharging == true ? "预计充满 \(state.estimatedFullChargeTimeText)" : "预计续航 \(state.enduranceText)")
+                        if state.isCharging == true, let fullChargeRange {
+                            Text("充满后预计续航 \(fullChargeRange.formatted(.number.precision(.fractionLength(0)))) km")
+                                .foregroundStyle(Color.elitePrimaryLight)
+                        }
+                    }
+                    .multilineTextAlignment(.trailing)
                 }
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Color.eliteSecondaryText)
@@ -1089,6 +1243,13 @@ private struct EliteChargingHero: View {
         .padding(14)
         .eliteCard(cornerRadius: 32, glow: state.isCharging == true)
     }
+}
+
+private func eliteFullChargeRange(for state: NinebotVehicleState) -> Double? {
+    guard let battery = state.battery, (1...100).contains(battery),
+          let currentRange = state.localEstimatedMileage,
+          currentRange.isFinite, currentRange > 0 else { return nil }
+    return currentRange / Double(battery) * 100
 }
 
 private struct EliteChargeFacts: View {
@@ -1540,7 +1701,7 @@ private struct EliteStatusChip: View {
     }
 }
 
-private extension View {
+extension View {
     func eliteCard(cornerRadius: CGFloat, glow: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return background(

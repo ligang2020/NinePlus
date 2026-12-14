@@ -9,9 +9,9 @@ on:
         default: true
         type: boolean
       release_tag:
-        description: "Release tag (must match the app version; default: v55)"
+        description: "Release tag (must match the app version; default: v56)"
         required: false
-        default: v55
+        default: v56
         type: string
   push:
     branches: [main, master]

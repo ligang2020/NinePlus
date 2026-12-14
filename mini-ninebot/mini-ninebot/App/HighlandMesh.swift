@@ -1,0 +1,121 @@
+import SceneKit
+import UIKit
+
+/// Mesh and texture data from the bundled CC BY 4.0 Highland model.
+@MainActor
+struct HighlandMesh {
+    private struct Manifest: Decodable {
+        let mesh: [Part]
+        let textures: [[Int]]
+        let pivots: [[Float]]
+        let materials: [Material]
+    }
+
+    private struct Part: Decodable {
+        let part: String
+        let material: Int
+        let vertices: [Int]
+        let indices: [Int]
+    }
+
+    private struct Texture: Decodable { let index: Int }
+
+    private struct Material: Decodable {
+        struct Surface: Decodable {
+            let baseColorFactor: [CGFloat]?
+            let baseColorTexture: Texture?
+            let metallicFactor: CGFloat?
+            let roughnessFactor: CGFloat?
+        }
+        let pbrMetallicRoughness: Surface
+        let alphaMode: String?
+        let normalTexture: Texture?
+    }
+
+    let car = SCNNode()
+    let wheels: [SCNNode] = (0..<4).map { _ in SCNNode() }
+    var lamps = [SCNMaterial]()
+    var paint = [SCNMaterial]()
+
+    init?() {
+        guard let data = NSDataAsset(name: "HighlandModel")?.data, data.count > 4 else { return nil }
+        let length = data.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self))) }
+        guard length <= data.count - 4,
+              let manifest = try? JSONDecoder().decode(Manifest.self, from: data.subdata(in: 4..<(4 + length))) else {
+            return nil
+        }
+        let start = 4 + length
+        func bytes(_ span: [Int]) -> Data { data.subdata(in: (start + span[0])..<(start + span[0] + span[1])) }
+        let textures = manifest.textures.map { UIImage(data: bytes($0)) }
+
+        for (wheel, pivot) in zip(wheels, manifest.pivots) {
+            wheel.position = SCNVector3(pivot[0], pivot[1], pivot[2])
+            car.addChildNode(wheel)
+        }
+
+        var materials = [String: SCNMaterial]()
+        for part in manifest.mesh {
+            let isLamp = part.part == "headlight"
+            let key = isLamp ? "headlight" : String(part.material)
+            let material: SCNMaterial
+            if let existing = materials[key] {
+                material = existing
+            } else {
+                let source = manifest.materials[part.material]
+                let surface = source.pbrMetallicRoughness
+                material = SCNMaterial()
+                material.lightingModel = .physicallyBased
+                material.isDoubleSided = true
+                material.metalness.contents = surface.metallicFactor ?? 0.6
+                material.roughness.contents = max(surface.roughnessFactor ?? 0.45, 0.18)
+                if let texture = surface.baseColorTexture, let image = textures[texture.index] {
+                    material.diffuse.contents = image
+                } else if let rgba = surface.baseColorFactor {
+                    material.diffuse.contents = UIColor(red: rgba[0], green: rgba[1], blue: rgba[2], alpha: 1)
+                }
+                if let normal = source.normalTexture, let image = textures[normal.index] {
+                    material.normal.contents = image
+                }
+                material.diffuse.wrapS = .repeat
+                material.diffuse.wrapT = .repeat
+                material.diffuse.mipFilter = .linear
+
+                if source.alphaMode == "BLEND" {
+                    material.diffuse.contents = UIColor(red: 0.035, green: 0.063, blue: 0.091, alpha: 1)
+                    material.metalness.contents = 0.5
+                    material.roughness.contents = 0.12
+                }
+                if part.material == 10 {
+                    material.diffuse.contents = UIColor(red: 0.36, green: 0.037, blue: 0.055, alpha: 1)
+                    material.metalness.contents = 0.58
+                    paint.append(material)
+                }
+                if isLamp {
+                    material.diffuse.contents = UIColor(red: 0.68, green: 0.8, blue: 0.88, alpha: 1)
+                    material.emission.contents = UIColor(red: 0.74, green: 0.9, blue: 1, alpha: 1)
+                    material.emission.intensity = 0
+                    lamps.append(material)
+                }
+                materials[key] = material
+            }
+
+            let vertexData = bytes(part.vertices)
+            let indices = bytes(part.indices)
+            let count = vertexData.count / 32
+            let sources = [
+                SCNGeometrySource(data: vertexData, semantic: .vertex, vectorCount: count, usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: 32),
+                SCNGeometrySource(data: vertexData, semantic: .normal, vectorCount: count, usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 12, dataStride: 32),
+                SCNGeometrySource(data: vertexData, semantic: .texcoord, vectorCount: count, usesFloatComponents: true, componentsPerVector: 2, bytesPerComponent: 4, dataOffset: 24, dataStride: 32),
+            ]
+            let element = SCNGeometryElement(data: indices, primitiveType: .triangles, primitiveCount: indices.count / 6, bytesPerIndex: 2)
+            let geometry = SCNGeometry(sources: sources, elements: [element])
+            geometry.firstMaterial = material
+            let node = SCNNode(geometry: geometry)
+            if part.part.hasPrefix("wheel"), let index = part.part.last?.wholeNumberValue {
+                wheels[index].addChildNode(node)
+            } else {
+                car.addChildNode(node)
+            }
+        }
+    }
+}

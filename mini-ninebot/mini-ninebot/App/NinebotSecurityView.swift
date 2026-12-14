@@ -2,9 +2,7 @@ import CoreLocation
 import MapKit
 import SwiftUI
 
-/// A focused safety surface for the fifth root tab. It deliberately reuses the
-/// same live snapshot as the control screen, so lock/power/location never drift
-/// into a second source of truth.
+/// Vehicle location and security status for the Map tab.
 struct NinebotSecurityView: View {
     @ObservedObject var model: NinebotViewModel
     @State private var cameraPosition: MapCameraPosition = .automatic
@@ -16,13 +14,7 @@ struct NinebotSecurityView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                SecurityHeroCard(snapshot: snapshot)
-
                 if let snapshot {
-                    SecurityStatusCard(snapshot: snapshot) {
-                        Task { await model.refreshDashboard() }
-                    }
-
                     if let coordinate = securityCoordinate(for: snapshot.state) {
                         SecurityLocationCard(
                             snapshot: snapshot,
@@ -32,6 +24,10 @@ struct NinebotSecurityView: View {
                         )
                     } else {
                         SecurityEmptyLocationCard()
+                    }
+
+                    SecurityStatusCard(snapshot: snapshot) {
+                        Task { await model.refreshDashboard() }
                     }
                 } else {
                     SecurityEmptyLocationCard(message: "登录并刷新车况后，这里会显示车辆的实时位置。")
@@ -43,43 +39,12 @@ struct NinebotSecurityView: View {
             .padding(.bottom, 20)
         }
         .background(Color.teslaPageBackground.ignoresSafeArea())
+        .refreshable { await model.refreshDashboard() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if model.isLoading { ProgressView() }
             }
         }
-    }
-}
-
-private struct SecurityHeroCard: View {
-    var snapshot: NinebotVehicleSnapshot?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("车辆安全")
-                        .font(.largeTitle.weight(.bold))
-                    Text(snapshot?.vehicle.name ?? "等待连接车辆")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Image(systemName: "checkmark.shield.fill")
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(Color.teslaGreen)
-                    .frame(width: 48, height: 48)
-                    .background(Color.teslaGreen.opacity(0.13), in: Circle())
-            }
-
-            Text("集中查看防盗状态、车辆位置和最近一次云端更新时间。")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
-        .ninePlusCard(cornerRadius: 26)
     }
 }
 

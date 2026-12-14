@@ -1,548 +1,347 @@
+import CoreLocation
 import SceneKit
 import SwiftUI
 import UIKit
 
 enum TeslaWeather: String, CaseIterable, Identifiable {
-    case clear
-    case rain
-    case snow
-    case storm
-
+    case clear, cloudy, drizzle, rain, ice, snow, blizzard, storm
     var id: String { rawValue }
-
+    var isWet: Bool { self == .rain || self == .drizzle || self == .ice || self == .storm }
     var title: String {
         switch self {
-        case .clear: return "晴天"
-        case .rain: return "小雨"
-        case .snow: return "下雪"
-        case .storm: return "暴雨"
+        case .clear: "晴天"
+        case .cloudy: "多云"
+        case .drizzle: "毛毛雨"
+        case .rain: "下雨"
+        case .ice: "冻雨 / 路面结冰"
+        case .snow: "下雪"
+        case .blizzard: "暴风雪"
+        case .storm: "暴雨"
         }
     }
-
     var systemImage: String {
         switch self {
-        case .clear: return "sun.max.fill"
-        case .rain: return "cloud.rain.fill"
-        case .snow: return "snowflake"
-        case .storm: return "cloud.bolt.rain.fill"
+        case .clear: "sun.max.fill"
+        case .cloudy: "cloud.fill"
+        case .drizzle: "cloud.drizzle.fill"
+        case .rain: "cloud.rain.fill"
+        case .ice: "cloud.sleet.fill"
+        case .snow: "snowflake"
+        case .blizzard: "wind.snow"
+        case .storm: "cloud.bolt.rain.fill"
         }
     }
-
     var tint: Color {
         switch self {
-        case .clear: return Color(red: 0.96, green: 0.72, blue: 0.22)
-        case .rain: return Color(red: 0.30, green: 0.68, blue: 1.0)
-        case .snow: return Color.white.opacity(0.92)
-        case .storm: return Color(red: 0.68, green: 0.53, blue: 1.0)
+        case .clear: Color(red: 0.96, green: 0.72, blue: 0.22)
+        case .cloudy: .gray
+        case .drizzle: .cyan
+        case .rain: Color(red: 0.30, green: 0.68, blue: 1)
+        case .ice: Color(red: 0.55, green: 0.84, blue: 1)
+        case .snow: .white
+        case .blizzard, .storm: .purple
         }
     }
 }
 
 struct TeslaModel3SceneView: UIViewRepresentable {
     var isDriving: Bool
+    var speed: Double? = nil
     var isCharging: Bool
-    var weather: TeslaWeather
+    var weather: TeslaWeather?
+    var isDay: Bool = true
+    var entranceID: Int? = nil
 
-    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
-    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView(frame: .zero)
         view.backgroundColor = .clear
         view.isOpaque = false
-        view.antialiasingMode = .multisampling4X
-        view.preferredFramesPerSecond = 60
-        view.rendersContinuously = true
+        view.antialiasingMode = .multisampling2X
         view.isUserInteractionEnabled = false
-        view.scene = TeslaModel3SceneFactory.makeScene()
-
-        context.coordinator.sceneView = view
-        context.coordinator.apply(
-            to: view,
-            isDriving: isDriving,
-            isCharging: isCharging,
-            reduceMotion: accessibilityReduceMotion
-        )
+        view.scene = context.coordinator.scene
+        view.pointOfView = context.coordinator.camera
+        updateUIView(view, context: context)
         return view
     }
 
     func updateUIView(_ view: SCNView, context: Context) {
-        context.coordinator.apply(
-            to: view,
-            isDriving: isDriving,
-            isCharging: isCharging,
-            reduceMotion: accessibilityReduceMotion
+        context.coordinator.update(
+            view, driving: isDriving, speed: speed, charging: isCharging, weather: weather,
+            isDay: isDay, motion: !reduceMotion && scenePhase == .active, entranceID: entranceID
         )
     }
 
-    final class Coordinator: NSObject {
-        weak var sceneView: SCNView?
-        private var lastAnimationKey = ""
+    @MainActor
+    final class Coordinator {
+        let scene = SCNScene()
+        let camera = SCNNode()
+        private let mesh = HighlandMesh()
+        private let rig = SCNNode()
+        private let target = SCNNode()
+        private let floor = SCNFloor()
+        private let key = SCNLight()
+        private let fill = SCNLight()
+        private let charge = SCNLight()
+        private var spotlights = [SCNLight]()
+        private var rings = [SCNNode]()
+        private var lastEntranceID: Int?
+        private var lastAppearance: Appearance?
+        private var spinDuration: Double?
 
-        func apply(to view: SCNView, isDriving: Bool, isCharging: Bool, reduceMotion: Bool) {
-            guard let scene = view.scene,
-                  let car = scene.rootNode.childNode(withName: "teslaModel3", recursively: true) else {
-                return
+        private struct Appearance: Equatable {
+            let driving: Bool
+            let charging: Bool
+            let weather: TeslaWeather?
+            let isDay: Bool
+            let motion: Bool
+        }
+
+        init() {
+            scene.lightingEnvironment.contents = Self.studioEnvironment()
+            scene.lightingEnvironment.intensity = 0.9
+            scene.background.contents = UIColor.clear
+            scene.rootNode.addChildNode(rig)
+            if let mesh { rig.addChildNode(mesh.car) }
+
+            target.position = SCNVector3(0, 0.58, 0)
+            scene.rootNode.addChildNode(target)
+            camera.camera = SCNCamera()
+            camera.camera?.fieldOfView = 41
+            camera.camera?.projectionDirection = .horizontal
+            camera.camera?.wantsHDR = true
+            camera.camera?.bloomIntensity = 0.32
+            camera.camera?.bloomThreshold = 0.9
+            camera.position = SCNVector3(4.65, 1.92, 5.8)
+            let lookAt = SCNLookAtConstraint(target: target)
+            lookAt.isGimbalLockEnabled = true
+            camera.constraints = [lookAt]
+            scene.rootNode.addChildNode(camera)
+
+            let ground = SCNNode(geometry: floor)
+            floor.reflectivity = 0.18
+            floor.reflectionFalloffStart = 0.3
+            floor.reflectionFalloffEnd = 2.8
+            floor.reflectionResolutionScaleFactor = 0.5
+            floor.firstMaterial?.diffuse.contents = UIColor(red: 0.04, green: 0.055, blue: 0.075, alpha: 1)
+            ground.position.y = -0.012
+            scene.rootNode.addChildNode(ground)
+
+            key.type = .directional
+            key.castsShadow = true
+            key.shadowRadius = 5
+            key.shadowSampleCount = 8
+            key.shadowColor = UIColor.black.withAlphaComponent(0.6)
+            let keyNode = SCNNode()
+            keyNode.light = key
+            keyNode.eulerAngles = SCNVector3(-0.95, 0.62, 0)
+            scene.rootNode.addChildNode(keyNode)
+
+            fill.type = .directional
+            fill.color = UIColor(red: 0.52, green: 0.77, blue: 1, alpha: 1)
+            let fillNode = SCNNode()
+            fillNode.light = fill
+            fillNode.eulerAngles = SCNVector3(-0.45, -2.5, 0)
+            scene.rootNode.addChildNode(fillNode)
+
+            for z: Float in [-0.66, 0.66] {
+                let light = SCNLight()
+                light.type = .spot
+                light.spotInnerAngle = 17
+                light.spotOuterAngle = 38
+                light.attenuationStartDistance = 0.1
+                light.attenuationEndDistance = 6
+                light.color = UIColor(red: 0.74, green: 0.89, blue: 1, alpha: 1)
+                let node = SCNNode()
+                node.light = light
+                node.position = SCNVector3(2.29, 0.62, z)
+                node.eulerAngles = SCNVector3(-0.17, -Float.pi / 2, 0)
+                rig.addChildNode(node)
+                spotlights.append(light)
             }
 
-            let animationKey = "\(isDriving)-\(isCharging)-\(reduceMotion)"
-            guard animationKey != lastAnimationKey else { return }
-            lastAnimationKey = animationKey
+            charge.type = .omni
+            charge.color = UIColor(red: 0.15, green: 1, blue: 0.71, alpha: 1)
+            charge.attenuationEndDistance = 3.5
+            let charger = SCNNode()
+            charger.position = SCNVector3(-1.8, 0.28, 1.28)
+            charger.light = charge
+            scene.rootNode.addChildNode(charger)
 
-            car.removeAction(forKey: "turntable")
-            car.removeAction(forKey: "hover")
-            car.removeAction(forKey: "chargeGlow")
+            for _ in 0..<3 {
+                let band = SCNTorus(ringRadius: 1.05, pipeRadius: 0.006)
+                let material = SCNMaterial()
+                material.lightingModel = .constant
+                material.diffuse.contents = UIColor(red: 0.43, green: 1, blue: 0.78, alpha: 1)
+                material.blendMode = .add
+                material.writesToDepthBuffer = false
+                band.firstMaterial = material
+                let node = SCNNode(geometry: band)
+                node.position.y = 0.014
+                scene.rootNode.addChildNode(node)
+                rings.append(node)
+            }
+        }
 
-            if !reduceMotion {
-                let turntable = SCNAction.rotateBy(x: 0, y: CGFloat.pi * 2, z: 0, duration: isDriving ? 12 : 20)
-                car.runAction(.repeatForever(turntable), forKey: "turntable")
-
-                let hover = SCNAction.sequence([
-                    .moveBy(x: 0, y: isDriving ? 0.035 : 0.018, z: 0, duration: isDriving ? 0.55 : 1.4),
-                    .moveBy(x: 0, y: isDriving ? -0.035 : -0.018, z: 0, duration: isDriving ? 0.55 : 1.4)
-                ])
-                car.runAction(.repeatForever(hover), forKey: "hover")
+        func update(_ view: SCNView, driving: Bool, speed: Double?, charging: Bool,
+                    weather: TeslaWeather?, isDay: Bool, motion: Bool, entranceID: Int?) {
+            let appearance = Appearance(driving: driving, charging: charging, weather: weather, isDay: isDay, motion: motion)
+            if lastAppearance != appearance {
+                let previous = lastAppearance
+                lastAppearance = appearance
+                let clear = weather == .clear || weather == nil
+                key.intensity = isDay ? (clear ? 1020 : 720) : 380
+                key.color = clear && isDay ? UIColor(red: 1, green: 0.91, blue: 0.77, alpha: 1) : .white
+                fill.intensity = isDay ? 460 : 580
+                floor.reflectivity = weather?.isWet == true ? 0.36 : 0.12
+                mesh?.paint.forEach { $0.roughness.contents = weather?.isWet == true ? 0.14 : 0.23 }
+                mesh?.lamps.forEach { $0.emission.intensity = driving ? 1.65 : 0.04 }
+                spotlights.forEach { $0.intensity = driving ? 1250 : 0 }
+                charge.intensity = charging ? 150 : 0
+                if previous?.charging != charging || previous?.motion != motion {
+                    setChargeAnimation(charging: charging, motion: motion)
+                }
             }
 
-            if isCharging && !reduceMotion,
-               let glow = car.childNode(withName: "chargingGlow", recursively: true) {
-                let pulse = SCNAction.sequence([
-                    .fadeOpacity(to: 0.9, duration: 0.7),
-                    .fadeOpacity(to: 0.25, duration: 0.7)
-                ])
-                glow.runAction(.repeatForever(pulse), forKey: "chargeGlow")
+            if motion, let entranceID, entranceID != lastEntranceID {
+                lastEntranceID = entranceID
+                rig.removeAction(forKey: "arrival")
+                rig.position = SCNVector3(-2.7, 0, -0.2)
+                rig.eulerAngles.y = -0.11
+                let approach = SCNAction.customAction(duration: 1.35) { node, elapsed in
+                    let progress = min(max(Double(elapsed) / 1.35, 0), 1)
+                    let remaining = Float(pow(1 - progress, 3))
+                    node.position = SCNVector3(-2.7 * remaining, 0, -0.2 * remaining)
+                    node.eulerAngles.y = -0.11 * remaining
+                }
+                rig.runAction(approach, forKey: "arrival")
+                if !driving {
+                    for wheel in mesh?.wheels ?? [] {
+                        let roll = SCNAction.rotateBy(x: 0, y: 0, z: -2.7 / 0.34, duration: 1.35)
+                        roll.timingMode = .easeOut
+                        wheel.runAction(roll, forKey: "rollIn")
+                    }
+                }
+            }
+
+            if !motion {
+                rig.removeAction(forKey: "arrival")
+                rig.position = SCNVector3Zero
+                rig.eulerAngles.y = 0
+                mesh?.wheels.forEach { $0.removeAction(forKey: "rollIn") }
+            }
+
+            // Quantizing updates prevents jitter when the GPS speed fluctuates.
+            let roundedSpeed = ((max(0, min(speed ?? 15, 120)) / 2).rounded() * 2)
+            let duration = driving && motion && roundedSpeed > 0 ? 2.0 * Double.pi * 0.34 / (roundedSpeed / 3.6) : nil
+            if spinDuration != duration {
+                spinDuration = duration
+                for wheel in mesh?.wheels ?? [] {
+                    wheel.removeAction(forKey: "drive")
+                    if let duration {
+                        wheel.removeAction(forKey: "rollIn")
+                        let rotation = SCNAction.rotateBy(x: 0, y: 0, z: -2 * CGFloat.pi, duration: duration)
+                        wheel.runAction(.repeatForever(rotation), forKey: "drive")
+                    }
+                }
+            }
+            view.preferredFramesPerSecond = driving || rig.action(forKey: "arrival") != nil ? 60 : 30
+            view.rendersContinuously = false
+            view.isPlaying = motion
+        }
+
+        private func setChargeAnimation(charging: Bool, motion: Bool) {
+            for (index, node) in rings.enumerated() {
+                node.removeAllActions()
+                node.opacity = 0
+                guard charging else { continue }
+                node.scale = SCNVector3(1.12 + Float(index) * 0.20, 1, 0.7 + Float(index) * 0.14)
+                if motion {
+                    let reset = SCNAction.run { node in
+                        node.scale = SCNVector3(1.0, 1, 0.62)
+                        node.opacity = 0.63
+                    }
+                    let spread = SCNAction.scale(by: 2.5, duration: 2.4)
+                    let fade = SCNAction.fadeOut(duration: 2.4)
+                    let wave = SCNAction.sequence([reset, .group([spread, fade])])
+                    node.runAction(.sequence([.wait(duration: Double(index) * 0.8), .repeatForever(wave)]))
+                } else {
+                    node.opacity = 0.38 - CGFloat(index) * 0.1
+                }
+            }
+        }
+
+        private static func studioEnvironment() -> UIImage {
+            let size = CGSize(width: 512, height: 256)
+            return UIGraphicsImageRenderer(size: size).image { context in
+                UIColor(red: 0.15, green: 0.19, blue: 0.26, alpha: 1).setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+                UIColor(white: 0.92, alpha: 1).setFill()
+                context.fill(CGRect(x: 35, y: 38, width: 240, height: 20))
+                context.fill(CGRect(x: 354, y: 100, width: 116, height: 8))
+                UIColor(red: 0.43, green: 0.62, blue: 0.88, alpha: 1).setFill()
+                context.fill(CGRect(x: 45, y: 98, width: 138, height: 40))
             }
         }
     }
 }
 
 struct TeslaWeatherOverlay: View {
-    let weather: TeslaWeather
-
-    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    let weather: TeslaWeather?
+    let detailed: NinebotWeather?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ZStack {
-            if weather == .storm {
-                LinearGradient(
-                    colors: [Color.indigo.opacity(0.12), .clear, Color.black.opacity(0.22)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-
-            if weather == .rain || weather == .storm || weather == .snow {
-                TimelineView(.animation) { timeline in
-                    Canvas { context, size in
-                        drawWeather(
-                            in: &context,
-                            size: size,
-                            date: timeline.date,
-                            animated: !accessibilityReduceMotion
-                        )
+        ZStack(alignment: .topLeading) {
+            if let weather {
+                if weather == .storm || weather == .blizzard {
+                    LinearGradient(colors: [Color.indigo.opacity(0.22), .clear, .black.opacity(0.25)], startPoint: .top, endPoint: .bottom)
+                } else if weather == .ice {
+                    LinearGradient(colors: [Color.cyan.opacity(0.18), .clear, Color.blue.opacity(0.12)], startPoint: .top, endPoint: .bottom)
+                } else if weather == .cloudy {
+                    LinearGradient(colors: [Color.blue.opacity(0.12), .clear, Color.gray.opacity(0.12)], startPoint: .top, endPoint: .bottom)
+                }
+                if [.rain, .drizzle, .ice, .storm, .snow, .blizzard].contains(weather) {
+                    TimelineView(.animation(minimumInterval: reduceMotion ? 1 : 1.0 / 30, paused: reduceMotion)) { timeline in
+                        Canvas { context, size in draw(weather, context: context, size: size, time: timeline.date.timeIntervalSinceReferenceDate) }
                     }
                 }
+                Label(detailed?.title ?? weather.title, systemImage: weather.systemImage)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 7)
+                    .background(.black.opacity(0.42), in: Capsule()).padding(12)
             }
         }
         .allowsHitTesting(false)
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
-    private func drawWeather(in context: inout GraphicsContext, size: CGSize, date: Date, animated: Bool) {
-        let time = animated ? date.timeIntervalSinceReferenceDate : 0
-
-        switch weather {
-        case .clear:
-            break
-        case .rain, .storm:
-            let count = weather == .storm ? 72 : 48
+    private func draw(_ weather: TeslaWeather, context: GraphicsContext, size: CGSize, time: Double) {
+        if [.rain, .drizzle, .ice, .storm].contains(weather) {
+            let count = weather == .storm ? 82 : (weather == .drizzle ? 24 : (weather == .ice ? 36 : 48))
             for index in 0..<count {
                 let seed = Double((index * 47) % 101) / 100
                 let x = CGFloat((index * 71) % 100) / 100 * size.width
-                let travel = (time * (weather == .storm ? 220 : 150) + seed * size.height * 1.7)
-                    .truncatingRemainder(dividingBy: size.height + 80)
-                let y = CGFloat(travel) - 42
-                let length = weather == .storm ? 42.0 : 31.0
+                let travel = (time * (weather == .storm ? 235 : weather == .drizzle ? 92 : 155) + seed * size.height * 1.7).truncatingRemainder(dividingBy: size.height + 50)
                 var path = Path()
-                path.move(to: CGPoint(x: x, y: y))
-                path.addLine(to: CGPoint(x: x - 15, y: y + length))
-                context.stroke(
-                    path,
-                    with: .color(Color.white.opacity(weather == .storm ? 0.24 : 0.16)),
-                    lineWidth: weather == .storm ? 1.25 : 0.9
-                )
+                path.move(to: CGPoint(x: x, y: CGFloat(travel) - 25))
+                path.addLine(to: CGPoint(x: x - (weather == .storm ? 24 : 12), y: CGFloat(travel) + (weather == .drizzle ? 14 : 33)))
+                context.stroke(path, with: .color(.white.opacity(weather == .storm ? 0.32 : (weather == .ice ? 0.34 : 0.19))), lineWidth: 0.9)
             }
-        case .snow:
-            for index in 0..<28 {
+        } else {
+            let blizzard = weather == .blizzard
+            for index in 0..<(blizzard ? 90 : 32) {
                 let seed = Double((index * 37) % 101) / 100
                 let x = CGFloat((index * 61) % 100) / 100 * size.width
-                let travel = (time * (22 + seed * 20) + seed * size.height * 1.5)
-                    .truncatingRemainder(dividingBy: size.height + 30)
-                let y = CGFloat(travel) - 16
-                let sizeValue = CGFloat(2 + (index % 3))
-                let rect = CGRect(x: x, y: y, width: sizeValue, height: sizeValue)
-                context.fill(Path(ellipseIn: rect), with: .color(Color.white.opacity(0.65)))
+                let travel = (time * (blizzard ? 72 : 23) + seed * size.height * 1.5).truncatingRemainder(dividingBy: size.height + 22)
+                let diameter = 1.7 + CGFloat(index % 4)
+                let rect = CGRect(x: x, y: CGFloat(travel) - 12, width: diameter, height: diameter)
+                context.fill(Path(ellipseIn: rect), with: .color(.white.opacity(blizzard ? 0.8 : 0.58)))
             }
         }
-    }
-}
-
-private enum TeslaModel3SceneFactory {
-    private struct Section {
-        let x: Float
-        let width: Float
-        let top: Float
-    }
-
-    static func makeScene() -> SCNScene {
-        let scene = SCNScene()
-        scene.background.contents = UIColor.clear
-        scene.fogStartDistance = 8
-        scene.fogEndDistance = 16
-        scene.fogColor = UIColor(red: 0.015, green: 0.02, blue: 0.045, alpha: 1)
-        scene.lightingEnvironment.contents = UIColor(red: 0.055, green: 0.075, blue: 0.14, alpha: 1)
-        scene.lightingEnvironment.intensity = 0.42
-
-        let car = SCNNode()
-        car.name = "teslaModel3"
-        car.position = SCNVector3(0, 0.23, 0)
-        car.scale = SCNVector3(1.08, 1.08, 1.08)
-        car.eulerAngles.y = -0.16
-        scene.rootNode.addChildNode(car)
-
-        let bodyMaterial = material(
-            color: UIColor(red: 0.84, green: 0.025, blue: 0.075, alpha: 1),
-            roughness: 0.17,
-            metalness: 0.68
-        )
-        let bodyHighlightMaterial = material(
-            color: UIColor(red: 0.98, green: 0.055, blue: 0.10, alpha: 1),
-            roughness: 0.14,
-            metalness: 0.62
-        )
-        let glassMaterial = material(
-            color: UIColor(red: 0.006, green: 0.014, blue: 0.028, alpha: 1),
-            roughness: 0.08,
-            metalness: 0.82
-        )
-        let tireMaterial = material(color: UIColor(white: 0.008, alpha: 1), roughness: 0.86, metalness: 0.02)
-        let rimMaterial = material(color: UIColor(red: 0.28, green: 0.31, blue: 0.36, alpha: 1), roughness: 0.22, metalness: 0.94)
-        let rimDarkMaterial = material(color: UIColor(red: 0.035, green: 0.045, blue: 0.06, alpha: 1), roughness: 0.32, metalness: 0.88)
-        let headlightMaterial = material(
-            color: UIColor(red: 0.72, green: 0.92, blue: 1, alpha: 1),
-            roughness: 0.08,
-            metalness: 0.12,
-            emission: UIColor(red: 0.33, green: 0.80, blue: 1, alpha: 1)
-        )
-        let tailMaterial = material(
-            color: UIColor(red: 0.95, green: 0.018, blue: 0.025, alpha: 1),
-            roughness: 0.12,
-            metalness: 0.25,
-            emission: UIColor(red: 0.72, green: 0.006, blue: 0.012, alpha: 1)
-        )
-
-        let hullSections = [
-            Section(x: -1.96, width: 0.56, top: 0.72),
-            Section(x: -1.78, width: 0.88, top: 0.80),
-            Section(x: -1.18, width: 0.98, top: 0.82),
-            Section(x: -0.20, width: 1.00, top: 0.81),
-            Section(x: 0.76, width: 0.98, top: 0.82),
-            Section(x: 1.48, width: 0.87, top: 0.80),
-            Section(x: 1.88, width: 0.58, top: 0.73)
-        ]
-        let hull = makeMeshNode(
-            rings: hullSections.map { hullRing(for: $0) },
-            material: bodyMaterial,
-            name: "bodyShell"
-        )
-        car.addChildNode(hull)
-
-        let cabinSections = [
-            Section(x: -1.27, width: 0.66, top: 0.94),
-            Section(x: -1.00, width: 0.80, top: 1.30),
-            Section(x: -0.42, width: 0.84, top: 1.53),
-            Section(x: 0.34, width: 0.83, top: 1.55),
-            Section(x: 0.88, width: 0.76, top: 1.36),
-            Section(x: 1.20, width: 0.60, top: 0.98)
-        ]
-        let cabin = makeMeshNode(
-            rings: cabinSections.map { cabinRing(for: $0) },
-            material: bodyMaterial,
-            name: "cabinShell"
-        )
-        car.addChildNode(cabin)
-
-        addGlassSide(to: car, z: 0.855, material: glassMaterial)
-        addGlassSide(to: car, z: -0.89, material: glassMaterial)
-
-        let roofGlass = SCNBox(width: 1.62, height: 0.035, length: 1.27, chamferRadius: 0.24)
-        roofGlass.firstMaterial = glassMaterial
-        let roofGlassNode = SCNNode(geometry: roofGlass)
-        roofGlassNode.name = "panoramicGlassRoof"
-        roofGlassNode.position = SCNVector3(-0.08, 1.545, 0)
-        car.addChildNode(roofGlassNode)
-
-        addPillar(to: car, x: -0.95, y: 1.19, angle: -0.28, material: bodyHighlightMaterial)
-        addPillar(to: car, x: -0.13, y: 1.34, angle: 0.02, material: bodyHighlightMaterial)
-        addPillar(to: car, x: 0.78, y: 1.20, angle: 0.46, material: bodyHighlightMaterial)
-
-        let lowerSkirt = SCNBox(width: 2.75, height: 0.11, length: 1.72, chamferRadius: 0.05)
-        lowerSkirt.firstMaterial = rimDarkMaterial
-        let skirtNode = SCNNode(geometry: lowerSkirt)
-        skirtNode.position = SCNVector3(-0.02, 0.43, 0)
-        car.addChildNode(skirtNode)
-
-        let frontBumper = SCNBox(width: 0.28, height: 0.18, length: 1.34, chamferRadius: 0.08)
-        frontBumper.firstMaterial = bodyHighlightMaterial
-        let bumperNode = SCNNode(geometry: frontBumper)
-        bumperNode.position = SCNVector3(1.79, 0.51, 0)
-        car.addChildNode(bumperNode)
-
-        addWheel(to: car, x: -1.18, z: -0.88, tireMaterial: tireMaterial, rimMaterial: rimMaterial, rimDarkMaterial: rimDarkMaterial)
-        addWheel(to: car, x: 1.20, z: -0.88, tireMaterial: tireMaterial, rimMaterial: rimMaterial, rimDarkMaterial: rimDarkMaterial)
-        addWheel(to: car, x: -1.18, z: 0.88, tireMaterial: tireMaterial, rimMaterial: rimMaterial, rimDarkMaterial: rimDarkMaterial)
-        addWheel(to: car, x: 1.20, z: 0.88, tireMaterial: tireMaterial, rimMaterial: rimMaterial, rimDarkMaterial: rimDarkMaterial)
-
-        addLight(to: car, x: 1.83, z: -0.44, material: headlightMaterial, name: "headlight")
-        addLight(to: car, x: 1.83, z: 0.44, material: headlightMaterial, name: "headlight")
-        addLight(to: car, x: -1.84, z: -0.45, material: tailMaterial, name: "taillight")
-        addLight(to: car, x: -1.84, z: 0.45, material: tailMaterial, name: "taillight")
-
-        let underGlow = SCNPlane(width: 3.65, height: 1.65)
-        underGlow.firstMaterial = material(
-            color: UIColor(red: 0.54, green: 0.008, blue: 0.035, alpha: 0.22),
-            roughness: 0.95,
-            metalness: 0,
-            emission: UIColor(red: 0.48, green: 0.006, blue: 0.026, alpha: 0.25)
-        )
-        let glowNode = SCNNode(geometry: underGlow)
-        glowNode.name = "chargingGlow"
-        glowNode.position = SCNVector3(0, 0.22, 0)
-        glowNode.rotation = SCNVector4(1, 0, 0, -Float.pi / 2)
-        glowNode.opacity = 0.18
-        car.addChildNode(glowNode)
-
-        let floorMaterial = material(color: UIColor(red: 0.012, green: 0.018, blue: 0.038, alpha: 1), roughness: 0.20, metalness: 0.28)
-        let floor = SCNPlane(width: 10, height: 8)
-        floor.firstMaterial = floorMaterial
-        let floorNode = SCNNode(geometry: floor)
-        floorNode.position = SCNVector3(0, 0.20, 0)
-        floorNode.rotation = SCNVector4(1, 0, 0, -Float.pi / 2)
-        scene.rootNode.addChildNode(floorNode)
-
-        addWetReflection(to: scene, color: UIColor(red: 0.52, green: 0.015, blue: 0.045, alpha: 0.26), width: 4.1, height: 1.55, position: SCNVector3(-0.10, 0.208, 0))
-        addWetReflection(to: scene, color: UIColor(red: 0.04, green: 0.16, blue: 0.42, alpha: 0.18), width: 3.1, height: 1.05, position: SCNVector3(1.05, 0.211, 0.42))
-
-        let camera = SCNCamera()
-        camera.fieldOfView = 25
-        camera.wantsHDR = true
-        camera.exposureOffset = -0.35
-        let cameraNode = SCNNode()
-        cameraNode.name = "camera"
-        cameraNode.camera = camera
-        cameraNode.position = SCNVector3(4.75, 2.18, 5.85)
-        let lookAt = SCNLookAtConstraint(target: car)
-        lookAt.isGimbalLockEnabled = true
-        cameraNode.constraints = [lookAt]
-        scene.rootNode.addChildNode(cameraNode)
-
-        let keyLight = SCNLight()
-        keyLight.type = .area
-        keyLight.color = UIColor(white: 1, alpha: 1)
-        keyLight.intensity = 940
-        let keyLightNode = SCNNode()
-        keyLightNode.light = keyLight
-        keyLightNode.position = SCNVector3(2.8, 4.8, 4.5)
-        let keyLightLookAt = SCNLookAtConstraint(target: car)
-        keyLightLookAt.isGimbalLockEnabled = true
-        keyLightNode.constraints = [keyLightLookAt]
-        scene.rootNode.addChildNode(keyLightNode)
-
-        let fillLight = SCNLight()
-        fillLight.type = .omni
-        fillLight.color = UIColor(red: 0.10, green: 0.25, blue: 0.72, alpha: 1)
-        fillLight.intensity = 300
-        let fillNode = SCNNode()
-        fillNode.light = fillLight
-        fillNode.position = SCNVector3(-3.5, 1.6, 3.0)
-        scene.rootNode.addChildNode(fillNode)
-
-        let rimLight = SCNLight()
-        rimLight.type = .omni
-        rimLight.color = UIColor(red: 0.90, green: 0.025, blue: 0.055, alpha: 1)
-        rimLight.intensity = 420
-        let rimNode = SCNNode()
-        rimNode.light = rimLight
-        rimNode.position = SCNVector3(-3.5, 2.2, -3.7)
-        scene.rootNode.addChildNode(rimNode)
-
-        return scene
-    }
-
-    private static func hullRing(for section: Section) -> [SCNVector3] {
-        let x = section.x
-        let w = section.width
-        return [
-            SCNVector3(x, 0.36, -w * 0.62),
-            SCNVector3(x, 0.36, w * 0.62),
-            SCNVector3(x, 0.48, w),
-            SCNVector3(x, 0.67, w * 1.04),
-            SCNVector3(x, section.top, w * 0.78),
-            SCNVector3(x, section.top, -w * 0.78),
-            SCNVector3(x, 0.67, -w * 1.04),
-            SCNVector3(x, 0.48, -w)
-        ]
-    }
-
-    private static func cabinRing(for section: Section) -> [SCNVector3] {
-        let x = section.x
-        let w = section.width
-        let base: Float = 0.76
-        let shoulder = section.top - 0.12
-        return [
-            SCNVector3(x, base, -w * 0.66),
-            SCNVector3(x, base, w * 0.66),
-            SCNVector3(x, base + 0.18, w),
-            SCNVector3(x, shoulder, w * 0.86),
-            SCNVector3(x, section.top, w * 0.42),
-            SCNVector3(x, section.top, -w * 0.42),
-            SCNVector3(x, shoulder, -w * 0.86),
-            SCNVector3(x, base + 0.18, -w)
-        ]
-    }
-
-    private static func makeMeshNode(rings: [[SCNVector3]], material: SCNMaterial, name: String) -> SCNNode {
-        guard let vertexCount = rings.first?.count, rings.count > 1 else {
-            return SCNNode()
-        }
-
-        let vertices = rings.flatMap { $0 }
-        var indices: [Int32] = []
-        for ring in 0..<(rings.count - 1) {
-            let start = ring * vertexCount
-            let next = (ring + 1) * vertexCount
-            for point in 0..<vertexCount {
-                let nextPoint = (point + 1) % vertexCount
-                indices.append(contentsOf: [
-                    Int32(start + point), Int32(next + point), Int32(start + nextPoint),
-                    Int32(start + nextPoint), Int32(next + point), Int32(next + nextPoint)
-                ])
-            }
-        }
-
-        let first = 0
-        for point in 1..<(vertexCount - 1) {
-            indices.append(contentsOf: [Int32(first), Int32(point + 1), Int32(point)])
-        }
-
-        let last = (rings.count - 1) * vertexCount
-        for point in 1..<(vertexCount - 1) {
-            indices.append(contentsOf: [Int32(last), Int32(last + point), Int32(last + point + 1)])
-        }
-
-        let source = SCNGeometrySource(vertices: vertices)
-        let element = SCNGeometryElement(indices: indices, primitiveType: .triangles)
-        let geometry = SCNGeometry(sources: [source], elements: [element])
-        geometry.firstMaterial = material
-        let node = SCNNode(geometry: geometry)
-        node.name = name
-        return node
-    }
-
-    private static func addGlassSide(to car: SCNNode, z: Float, material: SCNMaterial) {
-        let path = UIBezierPath()
-        path.move(to: CGPoint(x: -1.16, y: 0.86))
-        path.addLine(to: CGPoint(x: -0.94, y: 1.25))
-        path.addCurve(to: CGPoint(x: -0.36, y: 1.47), controlPoint1: CGPoint(x: -0.74, y: 1.40), controlPoint2: CGPoint(x: -0.55, y: 1.48))
-        path.addCurve(to: CGPoint(x: 0.54, y: 1.43), controlPoint1: CGPoint(x: 0.02, y: 1.49), controlPoint2: CGPoint(x: 0.32, y: 1.47))
-        path.addLine(to: CGPoint(x: 1.08, y: 1.04))
-        path.addLine(to: CGPoint(x: 1.10, y: 0.86))
-        path.close()
-
-        let glass = SCNShape(path: path, extrusionDepth: 0.034)
-        glass.chamferRadius = 0.025
-        glass.firstMaterial = material
-        let node = SCNNode(geometry: glass)
-        node.name = z > 0 ? "driverSideGlass" : "passengerSideGlass"
-        node.position = SCNVector3(0, 0, z)
-        car.addChildNode(node)
-    }
-
-    private static func addPillar(to car: SCNNode, x: Float, y: Float, angle: Float, material: SCNMaterial) {
-        let pillar = SCNBox(width: 0.045, height: 0.44, length: 0.038, chamferRadius: 0.018)
-        pillar.firstMaterial = material
-        for z: Float in [-0.91, 0.87] {
-            let node = SCNNode(geometry: pillar)
-            node.position = SCNVector3(x, y, z)
-            node.eulerAngles.z = angle
-            car.addChildNode(node)
-        }
-    }
-
-    private static func addWheel(to car: SCNNode, x: Float, z: Float, tireMaterial: SCNMaterial, rimMaterial: SCNMaterial, rimDarkMaterial: SCNMaterial) {
-        let tire = SCNTorus(ringRadius: 0.275, pipeRadius: 0.105)
-        tire.firstMaterial = tireMaterial
-        let tireNode = SCNNode(geometry: tire)
-        tireNode.position = SCNVector3(x, 0.47, z)
-        tireNode.eulerAngles.x = Float.pi / 2
-        car.addChildNode(tireNode)
-
-        let rim = SCNCylinder(radius: 0.225, height: 0.065)
-        rim.firstMaterial = rimDarkMaterial
-        let rimNode = SCNNode(geometry: rim)
-        let faceZ = z > 0 ? z + 0.095 : z - 0.095
-        rimNode.position = SCNVector3(x, 0.47, faceZ)
-        rimNode.eulerAngles.x = Float.pi / 2
-        car.addChildNode(rimNode)
-
-        let hub = SCNCylinder(radius: 0.07, height: 0.078)
-        hub.firstMaterial = rimMaterial
-        let hubNode = SCNNode(geometry: hub)
-        hubNode.position = SCNVector3(x, 0.47, faceZ + (z > 0 ? 0.035 : -0.035))
-        hubNode.eulerAngles.x = Float.pi / 2
-        car.addChildNode(hubNode)
-
-        for spokeIndex in 0..<5 {
-            let spoke = SCNBox(width: 0.036, height: 0.27, length: 0.028, chamferRadius: 0.012)
-            spoke.firstMaterial = rimMaterial
-            let spokeNode = SCNNode(geometry: spoke)
-            spokeNode.position = SCNVector3(x, 0.47, faceZ + (z > 0 ? 0.034 : -0.034))
-            spokeNode.eulerAngles.z = Float(spokeIndex) * (2 * Float.pi / 5) + 0.18
-            car.addChildNode(spokeNode)
-        }
-    }
-
-    private static func addLight(to car: SCNNode, x: Float, z: Float, material: SCNMaterial, name: String) {
-        let light = SCNBox(width: 0.18, height: 0.055, length: 0.34, chamferRadius: 0.028)
-        light.firstMaterial = material
-        let node = SCNNode(geometry: light)
-        node.name = name
-        node.position = SCNVector3(x, 0.73, z)
-        car.addChildNode(node)
-    }
-
-    private static func addWetReflection(to scene: SCNScene, color: UIColor, width: CGFloat, height: CGFloat, position: SCNVector3) {
-        let reflection = SCNPlane(width: width, height: height)
-        reflection.firstMaterial = material(color: color, roughness: 0.22, metalness: 0.08, emission: color.withAlphaComponent(0.08))
-        let node = SCNNode(geometry: reflection)
-        node.position = position
-        node.rotation = SCNVector4(1, 0, 0, -Float.pi / 2)
-        scene.rootNode.addChildNode(node)
-    }
-
-    private static func material(color: UIColor, roughness: CGFloat, metalness: CGFloat, emission: UIColor? = nil) -> SCNMaterial {
-        let material = SCNMaterial()
-        material.lightingModel = .physicallyBased
-        material.diffuse.contents = color
-        material.roughness.contents = roughness
-        material.metalness.contents = metalness
-        material.isDoubleSided = true
-        if let emission {
-            material.emission.contents = emission
-        }
-        return material
     }
 }
