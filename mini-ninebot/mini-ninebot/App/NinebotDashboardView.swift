@@ -6100,6 +6100,7 @@ private struct RideListSection: View {
                                     } label: {
                                         RideRecordRow(model: model, vehicleSN: vehicleSN, record: record,
                                                       localRecord: localRecord, batteryCapacityWh: snapshotCapacityWh)
+                                            .id("\(vehicleSN ?? "")|\(record.id)")
                                     }
                                     .buttonStyle(.plain)
                                 }

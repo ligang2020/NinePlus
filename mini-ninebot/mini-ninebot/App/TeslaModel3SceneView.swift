@@ -94,6 +94,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         private let target = SCNNode()
         private let turntable = SCNNode()
         private let floor = SCNMaterial()
+        private let groundNode = SCNNode()
         private let contact = SCNNode()
         private static let asphaltTexture = UIImage(named: "GarageAsphalt")
         private static let snowTexture = UIImage(named: "GarageSnow")
@@ -178,7 +179,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             floor.writesToDepthBuffer = false
             floor.shaderModifiers = [.surface: Self.stageSurface]
             ground.firstMaterial = floor
-            let groundNode = SCNNode(geometry: ground)
+            groundNode.geometry = ground
             groundNode.eulerAngles.x = -.pi / 2
             groundNode.position.y = -0.017
             groundNode.renderingOrder = -30
@@ -260,8 +261,8 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                     livery: GarageLivery, caliper: GarageCaliper, cabin: HighlandCabin) {
             allowsMomentum = motion
             let charging = charging && !driving
-            let showHotspots = onPanelTap != nil && !driving
-            for dot in hotspots.values where dot.isHidden == showHotspots { dot.isHidden = !showHotspots }
+            let hideHotspots = onPanelTap == nil || driving
+            for dot in hotspots.values where dot.isHidden != hideHotspots { dot.isHidden = hideHotspots }
             if lastCaliper != caliper {
                 lastCaliper = caliper
                 caliperMaterial.diffuse.contents = caliper.color
@@ -281,16 +282,17 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 SCNTransaction.disableActions = true
                 let wet = weather?.isWet == true
                 let snowy = weather == .snow || weather == .blizzard
-                floor.diffuse.contents = snowy ? Self.snowTexture : (driving || wet ? Self.asphaltTexture : backdrop.reflectionTint)
-                floor.diffuse.intensity = snowy ? (isDay ? 0.78 : 0.39) : isDay ? 0.81 : 0.14
-                floor.transparency = snowy || driving ? 0.87 : 0.43
+                groundNode.isHidden = !snowy && !wet && !driving
+                floor.diffuse.contents = snowy ? Self.snowTexture : Self.asphaltTexture
+                floor.multiply.contents = GaragePaint.color(isDay ? 0xFFFFFF : 0x526376)
+                floor.transparency = snowy ? 0.73 : driving ? 0.67 : 0.42
                 floor.roughness.contents = wet ? 0.41 : 0.94
                 let overcast = snowy || wet || weather == .cloudy
-                key.intensity = isDay ? (overcast ? 610 : 780) : 400
+                key.intensity = isDay ? (overcast ? 565 : 660) : 400
                 key.color = isDay ? UIColor(red: 1, green: 0.99, blue: 0.96, alpha: 1) : UIColor(red: 0.80, green: 0.87, blue: 1, alpha: 1)
                 fill.color = isDay ? UIColor(white: 0.95, alpha: 1) : backdrop.reflectionTint
-                fill.intensity = isDay ? 315 : 195
-                scene.lightingEnvironment.intensity = isDay ? 0.53 : 0.27
+                fill.intensity = isDay ? 285 : 195
+                scene.lightingEnvironment.intensity = isDay ? 0.47 : 0.27
                 contact.opacity = 0.93
                 if previous?.backdrop != backdrop || previous?.isDay != isDay {
                     scene.lightingEnvironment.contents = Self.environment(for: backdrop, daylight: isDay)
