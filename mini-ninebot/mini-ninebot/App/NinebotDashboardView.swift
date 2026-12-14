@@ -1690,12 +1690,6 @@ private struct NinebotTripsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 TripHeroPanel(snapshot: snapshot)
-                NavigationLink {
-                    TripTrendView(snapshot: snapshot, recordedRides: recordedRides)
-                } label: {
-                    TripTrendEntryCard(snapshot: snapshot)
-                }
-                .buttonStyle(.plain)
                 TripMonthFilterPanel(
                     months: monthOptions,
                     selectedMonth: selectedMonth,
@@ -1720,6 +1714,12 @@ private struct NinebotTripsView: View {
                     vehicleSN: snapshot.vehicle.sn,
                     selectedMonth: selectedMonth
                 )
+                NavigationLink {
+                    TripTrendView(snapshot: snapshot, recordedRides: recordedRides)
+                } label: {
+                    TripTrendEntryCard(snapshot: snapshot)
+                }
+                .buttonStyle(.plain)
             }
             .padding(16)
             // Keep the final card above the floating tab bar so it can always

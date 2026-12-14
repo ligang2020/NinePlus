@@ -1098,6 +1098,7 @@ private struct EliteChargeView: View {
     @ObservedObject var model: NinebotViewModel
     @ObservedObject var weatherModel: NinebotWeatherModel
     var onOpenHome: () -> Void
+    @State private var showsBatteryDetail = false
 
     private var snapshot: NinebotVehicleSnapshot? {
         model.dashboard.primaryVehicle
@@ -1116,11 +1117,17 @@ private struct EliteChargeView: View {
                             .foregroundStyle(Color.eliteSecondaryText)
                     }
                     Spacer()
-                    Image(systemName: "bolt.fill")
-                        .font(.system(size: 21, weight: .bold))
-                        .foregroundStyle(Color.elitePrimaryLight)
-                        .frame(width: 46, height: 46)
-                        .background(Color.eliteSurfaceHigh, in: Circle())
+                    if snapshot != nil {
+                        Button { showsBatteryDetail = true } label: {
+                            Image(systemName: "battery.100percent")
+                                .font(.system(size: 20, weight: .semibold))
+                                .foregroundStyle(Color.elitePrimaryLight)
+                                .frame(width: 46, height: 46)
+                                .background(Color.eliteSurfaceHigh, in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("查看电池详情")
+                    }
                 }
 
                 if let snapshot {
@@ -1154,6 +1161,14 @@ private struct EliteChargeView: View {
             .padding(.bottom, 24)
         }
         .background(Color.eliteBackground)
+        .refreshable { await model.refreshDashboard() }
+        .sheet(isPresented: $showsBatteryDetail) {
+            if let snapshot {
+                NavigationStack {
+                    EliteChargeDetailView(snapshot: snapshot, weatherModel: weatherModel)
+                }
+            }
+        }
     }
 }
 
@@ -1667,15 +1682,27 @@ private struct ElitePowerStat: View {
 
 private struct EliteChargeDetailView: View {
     var snapshot: NinebotVehicleSnapshot
+    @ObservedObject var weatherModel: NinebotWeatherModel
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        EliteChargingHero(snapshot: snapshot)
-            .padding(20)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Color.eliteBackground.ignoresSafeArea())
-            .navigationTitle("电池详情")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Color.eliteBackground, for: .navigationBar)
+        ScrollView {
+            VStack(spacing: 14) {
+                EliteWeatherSummary(model: weatherModel, location: snapshot.state.locationDescription)
+                EliteChargingHero(snapshot: snapshot, weatherModel: weatherModel)
+                EliteChargeFacts(snapshot: snapshot)
+            }
+            .padding(16)
+        }
+        .background(Color.eliteBackground.ignoresSafeArea())
+        .navigationTitle("电池详情")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.eliteBackground, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("完成") { dismiss() }
+            }
+        }
     }
 }
 
