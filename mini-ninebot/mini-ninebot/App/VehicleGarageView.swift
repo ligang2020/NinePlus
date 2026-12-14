@@ -100,9 +100,10 @@ private struct GarageStudioArt: View {
 
             switch theme {
             case .studio:
-                let wash = Path(ellipseIn: box(0.16, 0.10, 0.93, 0.62))
-                context.fill(wash, with: .radialGradient(Gradient(colors: [light, accent.opacity(0.36), .clear]),
-                                                        center: pt(0.63, 0.39), startRadius: 0, endRadius: w * 0.48))
+                context.fill(Path(box(0, 0, 1, 1)), with: .radialGradient(
+                    Gradient(colors: [light, accent.opacity(0.36), .clear]),
+                    center: pt(0.63, 0.39), startRadius: 0, endRadius: w * 0.52
+                ))
             case .pearl:
                 wall(arch(0.23, 0.08, 0.68, 0.61), [accent, shade], from: pt(0.3, 0.12), to: pt(0.83, horizon))
                 wall(arch(0.34, 0.15, 0.51, 0.54), [shade, light], from: pt(0.38, 0.20), to: pt(0.84, 0.61))
@@ -158,10 +159,14 @@ private struct GarageStudioArt: View {
 
             wall(Path(box(0, horizon, 1, 1 - horizon)), [base, tint.opacity(isDay ? 0.32 : 0.19), base],
                  from: pt(0.55, horizon), to: pt(0.55, 1))
-            let pool = Path(ellipseIn: box(0.03, 0.63, 0.94, 0.33))
-            let floorGlow = tint.opacity(isDay ? 0.29 : 0.17)
-            context.fill(pool, with: .radialGradient(Gradient(colors: [floorGlow, .clear]),
-                                                     center: pt(0.50, 0.75), startRadius: 0, endRadius: w * 0.37))
+            // Scale the gradient with its ellipse to avoid a visible edge at the horizon.
+            var floorLight = context
+            floorLight.translateBy(x: w * 0.50, y: h * 0.77)
+            floorLight.scaleBy(x: w * 0.49, y: h * 0.14)
+            let pool = Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2))
+            let floorGlow = tint.opacity(isDay ? 0.23 : 0.17)
+            floorLight.fill(pool, with: .radialGradient(Gradient(colors: [floorGlow, .clear]),
+                                                        center: .zero, startRadius: 0, endRadius: 1))
         }
     }
 }
