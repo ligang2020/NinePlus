@@ -4,14 +4,21 @@ import SwiftUI
 import UIKit
 
 enum TeslaWeather: String, CaseIterable, Identifiable {
-    case clear, cloudy, drizzle, rain, ice, snow, blizzard, storm
+    case clear, cloudy, rain, ice, snow, blizzard, storm
+
+    // Preserve the previous manual setting as ordinary rain.
+    init?(rawValue: String) {
+        guard let condition = Self.allCases.first(where: { $0.rawValue == (rawValue == "drizzle" ? "rain" : rawValue) }) else {
+            return nil
+        }
+        self = condition
+    }
     var id: String { rawValue }
-    var isWet: Bool { self == .rain || self == .drizzle || self == .ice || self == .storm }
+    var isWet: Bool { self == .rain || self == .ice || self == .storm }
     var title: String {
         switch self {
         case .clear: "晴天"
         case .cloudy: "多云"
-        case .drizzle: "毛毛雨"
         case .rain: "下雨"
         case .ice: "冻雨 / 路面结冰"
         case .snow: "下雪"
@@ -23,7 +30,6 @@ enum TeslaWeather: String, CaseIterable, Identifiable {
         switch self {
         case .clear: "sun.max.fill"
         case .cloudy: "cloud.fill"
-        case .drizzle: "cloud.drizzle.fill"
         case .rain: "cloud.rain.fill"
         case .ice: "cloud.sleet.fill"
         case .snow: "snowflake"
@@ -35,7 +41,6 @@ enum TeslaWeather: String, CaseIterable, Identifiable {
         switch self {
         case .clear: Color(red: 0.96, green: 0.72, blue: 0.22)
         case .cloudy: .gray
-        case .drizzle: .cyan
         case .rain: Color(red: 0.30, green: 0.68, blue: 1)
         case .ice: Color(red: 0.55, green: 0.84, blue: 1)
         case .snow: .white
@@ -96,9 +101,17 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         private let turntable = SCNNode()
         private let floor = SCNMaterial()
         private let groundNode = SCNNode()
+        private var groundWeather: TeslaWeather?
+        private var groundOpacity: CGFloat?
         private let contact = SCNNode()
-        private static let asphaltTexture = UIImage(named: "GarageAsphalt")
-        private static let snowTexture = UIImage(named: "GarageSnow")
+        private static let asphaltTexture = groundTexture("GarageAsphalt")
+        private static let snowTexture = groundTexture("GarageSnow")
+        private static let iceTexture = groundTexture("GarageIce")
+
+        private static func groundTexture(_ name: String) -> UIImage? {
+            let image = UIImage(named: name)
+            return image?.preparingForDisplay() ?? image
+        }
         private var allowsMomentum = true
         private var heading: CGFloat = 0
         private var zoom: CGFloat = 1
@@ -116,7 +129,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         private var spotlights = [SCNLight]()
         private var lastEntranceID: String?
         private var lastAppearance: Appearance?
-        private var spinDuration: Double?
+        private var driveSpeed = 0.0
 
         private struct PaintAppearance: Equatable {
             let hex: Int
@@ -138,10 +151,11 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         override init() {
             super.init()
             scene.background.contents = UIColor.clear
-            scene.rootNode.addChildNode(rig)
-            rig.addChildNode(turntable)
+            scene.rootNode.addChildNode(turntable)
+            // Keep the road in place while the car and its contact shadows enter together.
+            turntable.addChildNode(rig)
             if let mesh {
-                turntable.addChildNode(mesh.car)
+                rig.addChildNode(mesh.car)
                 installCalipers(on: mesh)
             }
             turntable.addChildNode(drivingEffects.node)
@@ -153,7 +167,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             let cabinLightNode = SCNNode()
             cabinLightNode.position = SCNVector3(0.02, 1.25, 0)
             cabinLightNode.light = cabinLight
-            turntable.addChildNode(cabinLightNode)
+            rig.addChildNode(cabinLightNode)
 
             target.position = SCNVector3(0, 0.35, 0)
             scene.rootNode.addChildNode(target)
@@ -174,6 +188,9 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             // Contact planes below handle grounding without highlights around the faded edge.
             floor.lightingModel = .constant
             floor.diffuse.contents = Self.asphaltTexture
+            // Decode the three small ground maps at scene setup, before vehicle selection.
+            _ = Self.snowTexture
+            _ = Self.iceTexture
             floor.diffuse.mipFilter = .linear
             floor.blendMode = .alpha
             floor.writesToDepthBuffer = false
@@ -199,7 +216,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             contact.position.y = -0.012
             contact.renderingOrder = -20
             contact.castsShadow = false
-            turntable.addChildNode(contact)
+            rig.addChildNode(contact)
             for wheel in mesh?.wheels ?? [] {
                 let tirePatch = SCNPlane(width: 0.96, height: 0.62)
                 tirePatch.firstMaterial = shadowMaterial
@@ -208,7 +225,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 patch.eulerAngles.x = -.pi / 2
                 patch.castsShadow = false
                 patch.renderingOrder = -15
-                turntable.addChildNode(patch)
+                rig.addChildNode(patch)
             }
 
             key.type = .spot
@@ -249,7 +266,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 node.light = light
                 node.position = SCNVector3(2.29, 0.62, z)
                 node.eulerAngles = SCNVector3(-0.17, -Float.pi / 2, 0)
-                turntable.addChildNode(node)
+                rig.addChildNode(node)
                 spotlights.append(light)
             }
 
@@ -280,10 +297,16 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 SCNTransaction.disableActions = true
                 let wet = weather?.isWet == true
                 let snowy = weather == .snow || weather == .blizzard
-                groundNode.isHidden = !snowy && !wet && !driving
-                floor.diffuse.contents = snowy ? Self.snowTexture : Self.asphaltTexture
-                floor.multiply.contents = GaragePaint.color(isDay ? 0xFFFFFF : 0x526376)
-                floor.transparency = snowy ? 0.73 : driving ? 0.67 : 0.42
+                let surface: TeslaWeather? = weather == .ice ? .ice : snowy ? .snow : nil
+                if groundWeather != surface {
+                    groundWeather = surface
+                    switch surface {
+                    case .ice: floor.diffuse.contents = Self.iceTexture ?? Self.asphaltTexture
+                    case .snow: floor.diffuse.contents = Self.snowTexture ?? Self.asphaltTexture
+                    default: floor.diffuse.contents = Self.asphaltTexture
+                    }
+                }
+                floor.multiply.contents = GaragePaint.color(isDay ? 0xFFFFFF : 0x74869A)
                 floor.roughness.contents = wet ? 0.41 : 0.94
                 let overcast = snowy || wet || weather == .cloudy
                 key.intensity = isDay ? (overcast ? 565 : 660) : 400
@@ -299,6 +322,22 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 mesh?.tailLamps.forEach { $0.emission.intensity = driving || charging ? (isDay ? 1.4 : 2.1) : 0 }
                 spotlights.forEach { $0.intensity = driving ? (isDay ? 300 : 880) : 0 }
                 SCNTransaction.commit()
+                // Selection can change the vehicle state. Keep the base floor under its rig
+                // at the same opacity while the road markings and wheels change independently.
+                let opacity: CGFloat = surface == .ice ? 0.94 : snowy ? 0.78 : wet ? 0.54 : 0.38
+                if groundOpacity != opacity || !motion {
+                    let visibleOpacity = groundNode.presentation.opacity
+                    groundNode.removeAction(forKey: "surfaceOpacity")
+                    groundOpacity = opacity
+                    if previous == nil || !motion {
+                        groundNode.opacity = opacity
+                    } else {
+                        groundNode.opacity = visibleOpacity
+                        let blend = SCNAction.fadeOpacity(to: opacity, duration: 0.22)
+                        blend.timingMode = .easeInEaseOut
+                        groundNode.runAction(blend, forKey: "surfaceOpacity")
+                    }
+                }
                 chargingStation.setActive(charging, motion: motion)
                 updateCameraFraming(charging: charging)
                 if charging {
@@ -317,9 +356,10 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 zoom = 1
                 updateCameraFraming(charging: charging)
                 rig.removeAction(forKey: "arrival")
+                mesh?.wheels.forEach { $0.removeAction(forKey: "rollIn") }
                 if motion && !charging {
-                    let distance = 3.7
-                    let duration = 1.2
+                    let distance = 2.9
+                    let duration = 0.72
                     rig.position = SCNVector3(-distance, 0, 0)
                     let approach = SCNAction.move(to: SCNVector3Zero, duration: duration)
                     approach.timingMode = .easeOut
@@ -332,6 +372,8 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                             wheel.runAction(roll, forKey: "rollIn")
                         }
                     }
+                } else {
+                    rig.position = SCNVector3Zero
                 }
             }
 
@@ -345,17 +387,23 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             // Quantizing updates prevents jitter when the GPS speed fluctuates.
             let kmh = speed.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } ?? 15
             let roundedSpeed = (min(kmh, 120) / 2).rounded() * 2
-            let metersPerSecond = driving && motion ? max(roundedSpeed, 2) / 3.6 : 0
-            let duration = metersPerSecond > 0 ? 2.0 * Double.pi * 0.345 / metersPerSecond : nil
-            if spinDuration != duration {
-                spinDuration = duration
+            let metersPerSecond = driving && motion ? max(roundedSpeed, 8) / 3.6 : 0
+            if driveSpeed != metersPerSecond {
+                driveSpeed = metersPerSecond
                 drivingEffects.setSpeed(metersPerSecond)
+                let circumference = 2 * Double.pi * 0.345
+                let revolutionsPerSecond = CGFloat(metersPerSecond / circumference)
                 for wheel in mesh?.wheels ?? [] {
-                    wheel.removeAction(forKey: "drive")
-                    if let duration {
+                    if revolutionsPerSecond == 0 {
+                        wheel.removeAction(forKey: "drive")
+                    } else if let rotation = wheel.action(forKey: "drive") {
+                        rotation.speed = revolutionsPerSecond
+                    } else {
                         wheel.removeAction(forKey: "rollIn")
-                        let rotation = SCNAction.rotateBy(x: 0, y: 0, z: -2 * CGFloat.pi, duration: duration)
-                        wheel.runAction(.repeatForever(rotation), forKey: "drive")
+                        let turn = SCNAction.rotateBy(x: 0, y: 0, z: -2 * CGFloat.pi, duration: 1)
+                        let rotation = SCNAction.repeatForever(turn)
+                        rotation.speed = revolutionsPerSecond
+                        wheel.runAction(rotation, forKey: "drive")
                     }
                 }
             }

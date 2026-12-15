@@ -166,6 +166,7 @@ final class HighlandDrivingEffects {
     let node = SCNNode()
     private let road = SCNNode()
     private let wind = SCNNode()
+    private var roadActionsInstalled = false
 
     init() {
         node.isHidden = true
@@ -174,17 +175,17 @@ final class HighlandDrivingEffects {
 
         let marking = SCNMaterial()
         marking.lightingModel = .constant
-        marking.diffuse.contents = UIColor(white: 0.78, alpha: 1)
+        marking.diffuse.contents = UIColor(red: 0.92, green: 0.93, blue: 0.90, alpha: 1)
         marking.blendMode = .alpha
         marking.writesToDepthBuffer = false
-        let dash = SCNPlane(width: 0.90, height: 0.042)
+        let dash = SCNPlane(width: 1.12, height: 0.070)
         dash.firstMaterial = marking
         for side: Float in [-1.72, 1.72] {
             for index in 0..<5 {
                 let stripe = SCNNode(geometry: dash)
                 stripe.eulerAngles.x = -.pi / 2
-                stripe.position = SCNVector3(5.75 - Float(index) * 2.3, -0.014, side)
-                stripe.renderingOrder = -25
+                stripe.position = SCNVector3(5.75 - Float(index) * 2.3, -0.013, side)
+                stripe.renderingOrder = -24
                 stripe.castsShadow = false
                 road.addChildNode(stripe)
             }
@@ -215,26 +216,37 @@ final class HighlandDrivingEffects {
         node.isHidden = metersPerSecond <= 0
         node.isPaused = node.isHidden
         guard metersPerSecond > 0 else { return }
+        // Change playback rate in place so GPS speed updates do not reset road phase.
+        let roadSpeed = CGFloat(metersPerSecond)
+        let windSpeed = CGFloat(max(2.5, min(15, metersPerSecond * 0.85)))
+        wind.opacity = CGFloat(min(1, metersPerSecond / 3.6))
+        guard !roadActionsInstalled else {
+            for stripe in road.childNodes { stripe.action(forKey: "road")?.speed = roadSpeed }
+            for line in wind.childNodes { line.action(forKey: "wind")?.speed = windSpeed }
+            return
+        }
+        roadActionsInstalled = true
         for stripe in road.childNodes {
             let phaseOffset = 5.75 - stripe.simdPosition.x
-            let loop = SCNAction.customAction(duration: 11.5 / metersPerSecond) { stripe, elapsed in
-                let phase = (phaseOffset + Float(Double(elapsed) * metersPerSecond)).truncatingRemainder(dividingBy: 11.5)
+            let loop = SCNAction.customAction(duration: 11.5) { stripe, elapsed in
+                let phase = (phaseOffset + Float(elapsed)).truncatingRemainder(dividingBy: 11.5)
                 stripe.simdPosition.x = 5.75 - phase
-                stripe.opacity = CGFloat(max(0, min(1, phase / 2, (11.5 - phase) / 2))) * 0.28
+                stripe.opacity = CGFloat(max(0, min(1, phase / 2, (11.5 - phase) / 2))) * 0.48
             }
-            stripe.runAction(.repeatForever(loop), forKey: "road")
+            let action = SCNAction.repeatForever(loop)
+            action.speed = roadSpeed
+            stripe.runAction(action, forKey: "road")
         }
-        let windSpeed = max(2.5, min(15, metersPerSecond * 0.85))
-        wind.opacity = CGFloat(min(1, metersPerSecond / 5))
         for line in wind.childNodes {
             let phaseOffset = 2.8 - line.simdPosition.x
-            let loop = SCNAction.customAction(duration: 5.8 / windSpeed) { line, elapsed in
-                let distance = phaseOffset + Float(Double(elapsed) * windSpeed)
-                let phase = distance.truncatingRemainder(dividingBy: 5.8) / 5.8
+            let loop = SCNAction.customAction(duration: 5.8) { line, elapsed in
+                let phase = (phaseOffset + Float(elapsed)).truncatingRemainder(dividingBy: 5.8) / 5.8
                 line.simdPosition.x = 2.8 - 5.8 * phase
-                line.opacity = CGFloat(sin(Float.pi * phase)) * 0.12
+                line.opacity = CGFloat(sin(Float.pi * phase)) * 0.19
             }
-            line.runAction(.repeatForever(loop), forKey: "wind")
+            let action = SCNAction.repeatForever(loop)
+            action.speed = windSpeed
+            line.runAction(action, forKey: "wind")
         }
     }
 }

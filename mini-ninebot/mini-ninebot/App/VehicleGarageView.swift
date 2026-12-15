@@ -1,175 +1,7 @@
 import SwiftUI
 import UIKit
 import QuartzCore
-
-enum GarageBackdrop: String, CaseIterable, Identifiable {
-    // Keep the stored identifiers so existing selections migrate in place.
-    case studio = "Studio"
-    case pearl, titanium, obsidian, jade, glacier, amber, violet
-    case cobalt, gallery, retro, concrete
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .studio: "云白展台"
-        case .pearl: "砂岩拱廊"
-        case .titanium: "银色百叶"
-        case .obsidian: "暗室灯环"
-        case .jade: "青瓷天井"
-        case .glacier: "冰蓝折面"
-        case .amber: "落日窗"
-        case .violet: "紫光方舱"
-        case .cobalt: "钴蓝展台"
-        case .gallery: "双色画廊"
-        case .retro: "复古日晕"
-        case .concrete: "清水混凝土"
-        }
-    }
-
-    var accent: Int {
-        switch self {
-        case .studio: 0xB7CFE1
-        case .pearl: 0xDBAD93
-        case .titanium: 0xA5B1C1
-        case .obsidian: 0x8FACC9
-        case .jade: 0x69B6A2
-        case .glacier: 0x70C3E8
-        case .amber: 0xEE9D58
-        case .violet: 0xB594EF
-        case .cobalt: 0x6A92FB
-        case .gallery: 0xEE9CA4
-        case .retro: 0xF88B84
-        case .concrete: 0x9B9C95
-        }
-    }
-
-    var reflectionTint: UIColor { GaragePaint.color(accent) }
-}
-
-private struct GarageStudioArt: View {
-    var theme: GarageBackdrop
-    var isDay: Bool
-
-    var body: some View {
-        let tint = Color(uiColor: theme.reflectionTint)
-        let base = Color(white: isDay ? 0.87 : 0.065)
-        ZStack {
-            base
-            LinearGradient(colors: [tint.opacity(isDay ? 0.46 : 0.23), base, base],
-                           startPoint: .topTrailing, endPoint: .bottomLeading)
-            architecture(tint: tint, base: base)
-        }
-        .accessibilityHidden(true)
-    }
-
-    private func architecture(tint: Color, base: Color) -> some View {
-        Canvas { context, size in
-            let w = size.width, h = size.height
-            let horizon: CGFloat = 0.69
-            let light = Color.white.opacity(isDay ? 0.54 : 0.27)
-            let accent = tint.opacity(isDay ? 0.66 : 0.44)
-            let shade = Color.black.opacity(isDay ? 0.15 : 0.37)
-            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * w, y: y * h) }
-            func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
-                CGRect(x: x * w, y: y * h, width: width * w, height: height * h)
-            }
-            func wall(_ path: Path, _ colors: [Color], from: CGPoint, to: CGPoint) {
-                context.fill(path, with: .linearGradient(Gradient(colors: colors), startPoint: from, endPoint: to))
-            }
-            func line(_ points: [CGPoint], _ color: Color, width: CGFloat = 1) {
-                var path = Path()
-                path.addLines(points)
-                context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
-            }
-            func arch(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> Path {
-                var path = Path()
-                path.move(to: pt(x, y + height))
-                path.addLine(to: pt(x, y + height * 0.41))
-                path.addCurve(to: pt(x + width, y + height * 0.41), control1: pt(x, y - height * 0.10), control2: pt(x + width, y - height * 0.10))
-                path.addLine(to: pt(x + width, y + height))
-                path.closeSubpath()
-                return path
-            }
-            func polygon(_ points: [CGPoint]) -> Path {
-                var path = Path()
-                path.addLines(points)
-                path.closeSubpath()
-                return path
-            }
-
-            switch theme {
-            case .studio:
-                context.fill(Path(box(0, 0, 1, 1)), with: .radialGradient(
-                    Gradient(colors: [light, accent.opacity(0.36), .clear]),
-                    center: pt(0.63, 0.39), startRadius: 0, endRadius: w * 0.52
-                ))
-            case .pearl:
-                wall(arch(0.23, 0.08, 0.68, 0.61), [accent, shade], from: pt(0.3, 0.12), to: pt(0.83, horizon))
-                wall(arch(0.34, 0.15, 0.51, 0.54), [shade, light], from: pt(0.38, 0.20), to: pt(0.84, 0.61))
-            case .titanium:
-                for index in 0..<9 {
-                    let x = CGFloat(index) * 0.095 + 0.19
-                    let panel = polygon([pt(x, 0.12), pt(x + 0.037, 0.10), pt(x + 0.079, horizon), pt(x + 0.031, horizon)])
-                    wall(panel, [light, shade], from: pt(x, 0.15), to: pt(x + 0.06, 0.5))
-                }
-            case .obsidian:
-                let ring = Path(ellipseIn: box(0.12, 0.15, 0.88, 0.28))
-                context.stroke(ring, with: .linearGradient(Gradient(colors: [light, accent, .clear]),
-                                                           startPoint: pt(0.6, 0.10), endPoint: pt(0.6, 0.45)), lineWidth: max(1, w * 0.008))
-            case .jade:
-                wall(Path(box(0.38, 0.13, 0.48, 0.56)), [shade, accent, light], from: pt(0.39, 0.16), to: pt(0.84, horizon))
-                line([pt(0.40, horizon), pt(0.40, 0.16), pt(0.87, 0.16)], light)
-                line([pt(0.57, 0.17), pt(0.57, horizon)], shade)
-            case .glacier:
-                let facet = polygon([pt(0.22, 0), pt(0.85, 0), pt(0.65, horizon), pt(0.36, horizon)])
-                wall(facet, [light, accent, .clear], from: pt(0.27, 0), to: pt(0.75, horizon))
-                let shadow = polygon([pt(1, 0.15), pt(1, horizon), pt(0.49, horizon)])
-                wall(shadow, [shade, .clear], from: pt(0.99, 0.3), to: pt(0.49, horizon))
-            case .amber:
-                let window = Path(box(0.36, 0.12, 0.43, 0.53))
-                wall(window, [light, accent, tint.opacity(0.16)], from: pt(0.57, 0.12), to: pt(0.57, 0.66))
-                line([pt(0.57, 0.12), pt(0.57, 0.65)], base, width: max(1, w * 0.010))
-                line([pt(0.36, 0.39), pt(0.79, 0.39)], base, width: max(1, w * 0.008))
-            case .violet:
-                for index in 0..<3 {
-                    let shift = CGFloat(index) * 0.05
-                    let frame = Path(roundedRect: box(0.35 - shift, 0.15 + shift, 0.55 + 2 * shift, 0.49), cornerRadius: w * 0.035)
-                    context.stroke(frame, with: .linearGradient(Gradient(colors: [light, accent, .clear]),
-                                                               startPoint: pt(0.58, 0.13), endPoint: pt(0.57, horizon)), lineWidth: max(1, w * 0.006))
-                }
-            case .cobalt:
-                let panel = polygon([pt(0.59, 0), pt(1, 0), pt(1, horizon), pt(0.35, horizon)])
-                wall(panel, [accent, tint.opacity(isDay ? 0.40 : 0.12)], from: pt(0.90, 0.13), to: pt(0.37, horizon))
-                line([pt(0.60, 0.1), pt(0.38, horizon)], light)
-            case .gallery:
-                wall(Path(box(0.48, 0.05, 0.52, 0.64)), [accent, shade], from: pt(0.95, 0.07), to: pt(0.49, horizon))
-                wall(Path(box(0.57, 0.16, 0.36, 0.36)), [shade, light], from: pt(0.63, 0.17), to: pt(0.94, 0.56))
-            case .retro:
-                let sun = Path(ellipseIn: box(0.45, 0.11, 0.32, min(0.50, w / h * 0.32)))
-                wall(sun, [light, accent, tint.opacity(0.10)], from: pt(0.62, 0.11), to: pt(0.62, 0.62))
-                line([pt(0.11, 0.60), pt(0.89, 0.60)], tint.opacity(0.37))
-            case .concrete:
-                wall(Path(box(0.28, 0, 0.43, horizon)), [shade, .clear], from: pt(0.28, 0.3), to: pt(0.71, 0.3))
-                for x in [0.27, 0.50, 0.72, 0.92] {
-                    line([pt(x, 0), pt(x, horizon)], shade.opacity(0.55))
-                    context.fill(Path(ellipseIn: box(x + 0.016, 0.23, 0.006, 0.007)), with: .color(shade))
-                }
-            }
-
-            wall(Path(box(0, horizon, 1, 1 - horizon)), [base, tint.opacity(isDay ? 0.32 : 0.19), base],
-                 from: pt(0.55, horizon), to: pt(0.55, 1))
-            // Scale the gradient with its ellipse to avoid a visible edge at the horizon.
-            var floorLight = context
-            floorLight.translateBy(x: w * 0.50, y: h * 0.77)
-            floorLight.scaleBy(x: w * 0.49, y: h * 0.14)
-            let pool = Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2))
-            let floorGlow = tint.opacity(isDay ? 0.23 : 0.17)
-            floorLight.fill(pool, with: .radialGradient(Gradient(colors: [floorGlow, .clear]),
-                                                        center: .zero, startRadius: 0, endRadius: 1))
-        }
-    }
-}
+import CoreText
 
 enum GarageLighting: String, CaseIterable, Identifiable {
     case automatic, daylight, day, night
@@ -261,7 +93,7 @@ struct VehicleGarageView: View {
 
     private var state: NinebotVehicleState { snapshot.state }
     private var isCharging: Bool { state.isCharging == true }
-    private var isDriving: Bool { !isCharging && state.isRiding == true }
+    private var isDriving: Bool { !isCharging && state.isLocked == false }
     private var weather: TeslaWeather? { appearance.weather(liveWeather) }
     private var range: Double? { state.localEstimatedMileage ?? state.endurance ?? state.aiEstimatedMileage }
     private var foreground: Color { Color(uiColor: GaragePaint.color(0x19242D)) }
@@ -318,6 +150,9 @@ struct VehicleGarageView: View {
         }
         .frame(maxWidth: .infinity)
         .background { backdrop }
+        .overlay {
+            GaragePrecipitation(weather: weather, wind: appearance.isManual ? nil : liveWeather?.windSpeed, foreground: true)
+        }
     }
 
     private func carStage(isDay: Bool) -> GarageCarStage {
@@ -499,9 +334,6 @@ private struct GarageCarStage: View {
                 .init(color: .clear, location: 1)
             ], startPoint: .top, endPoint: .bottom)
         }
-        .overlay {
-            GaragePrecipitation(weather: weather, wind: appearance.isManual ? nil : liveWeather?.windSpeed, foreground: true)
-        }
     }
 }
 
@@ -513,6 +345,7 @@ private struct GarageStageBackdrop: View {
     var body: some View {
         let weather = appearance.weather(liveWeather)
         GarageStudioArt(theme: appearance.backdrop, isDay: isDay)
+            .overlay { GarageSkyWeather(weather: weather, isDay: isDay) }
             .overlay {
                 GaragePrecipitation(weather: weather, wind: appearance.isManual ? nil : liveWeather?.windSpeed, foreground: false)
             }
@@ -621,6 +454,9 @@ private struct GarageAppearanceView: View {
         .frame(maxWidth: verticalSizeClass == .compact ? 340 : 600)
         .frame(height: verticalSizeClass == .compact ? 128 : 252)
         .background { backdrop }
+        .overlay {
+            GaragePrecipitation(weather: draft.weather(liveWeather), wind: draft.isManual ? nil : liveWeather?.windSpeed, foreground: true)
+        }
         .clipShape(.rect(cornerRadius: 24))
         .overlay(alignment: .bottomLeading) {
             Text(panel == .trim ? draft.livery.title : draft.backdrop.title)
@@ -638,7 +474,7 @@ private struct GarageAppearanceView: View {
                 ForEach(GarageLighting.allCases) { lighting in Text(lighting.title).tag(lighting) }
             }
             .pickerStyle(.segmented)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 10)], spacing: 10) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
                 ForEach(GarageBackdrop.allCases) { backdrop in
                     sceneOption(backdrop)
                 }
@@ -653,9 +489,18 @@ private struct GarageAppearanceView: View {
             draft.backdrop = backdrop
         } label: {
             VStack(alignment: .leading, spacing: 6) {
-                GarageStudioArt(theme: backdrop, isDay: isDay)
-                    .aspectRatio(1.65, contentMode: .fit)
-                    .clipShape(.rect(cornerRadius: 9))
+                Color.clear
+                    .aspectRatio(1.50, contentMode: .fit)
+                    .background { GarageStudioArt(theme: backdrop, isDay: isDay) }
+                    .overlay(alignment: .bottom) {
+                        Image(draft.livery.previewAsset)
+                            .resizable()
+                            .scaledToFit()
+                            .brightness(isDay ? 0 : -0.17)
+                            .padding(.horizontal, 4)
+                            .accessibilityHidden(true)
+                    }
+                    .clipShape(.rect(cornerRadius: 11))
                 HStack(spacing: 4) {
                     Text(backdrop.title)
                     Spacer(minLength: 0)
@@ -814,6 +659,8 @@ enum GaragePaint {
 // V=0.5 is the centerline and V=0.25 and 0.75 are the visible door faces.
 enum GarageLivery: String, CaseIterable, Identifiable {
     case plain, sprint, touring, apex, tide, copper, prism, circuit, heritage, pulse, frost
+    case radish, encore, glowstick, ghost, panda, koi, orca, tiger, milano, atelier, alpine
+    case martini, grid, rally, numberZero, numberEight, typeR, polaroid, sakura, comet
 
     var id: Self { self }
     var previewAsset: String { "LiveryPreview-\(rawValue)" }
@@ -831,6 +678,7 @@ enum GarageLivery: String, CaseIterable, Identifiable {
         case .heritage: "复古漫画"
         case .pulse: "霓虹夜跑"
         case .frost: "极地豹纹"
+        default: collection?.title ?? rawValue
         }
     }
 
@@ -884,6 +732,8 @@ enum GarageLivery: String, CaseIterable, Identifiable {
             polygon(0xF58245, [(0.74, 0.49), (1, 0.45), (1, 0.55), (0.84, 0.52), (0.90, 0.51)])
         } else if self == .pulse {
             star(0xBB6BFF, 0.88, 0.50, 0.069)
+        } else if let collection {
+            collection.drawHood(in: context)
         }
         for mirror in [false, true] {
             context.saveGState()
@@ -973,9 +823,242 @@ enum GarageLivery: String, CaseIterable, Identifiable {
                     oval(0x254D61, x, y, width, width * 0.52)
                     oval(0xBDE7E9, x + width * 0.22, y + width * 0.13, width * 0.64, width * 0.28)
                 }
+            default:
+                collection?.draw(in: context, mirrored: mirror)
+
             }
             context.restoreGState()
         }
+    }
+}
+
+
+private extension GarageLivery {
+    var collection: GarageWrap? {
+        switch self {
+        case .radish: .init("萝卜乐队", .radish, 0xE9628E, 0x63BF86, "MAY")
+        case .encore: .init("五月安可", .sound, 0x8A6EE2, 0xEDBCE3, "ENCORE")
+        case .glowstick: .init("蓝色荧光海", .pulse, 0x425BCC, 0x86F1EF, "LIVE")
+        case .ghost: .init("软糖幽灵", .ghost, 0x8D76B3, 0xF4ECF4, "BOO")
+        case .panda: .init("熊猫急送", .panda, 0x305C43, 0xDEF4B5, "PANDA")
+        case .koi: .init("锦鲤来信", .koi, 0xB94047, 0xF8D098, "KOI")
+        case .orca: .init("深海虎鲸", .orca, 0x244A76, 0x89DAEC, "ORCA")
+        case .tiger: .init("山林虎纹", .tiger, 0xD58236, 0xF9D676, "WILD")
+        case .milano: .init("米兰社团", .monogram, 0x74364E, 0xF6C590, "MLN")
+        case .atelier: .init("巴黎工坊", .signature, 0x303841, 0xDFC49B, "ATELIER")
+        case .alpine: .init("北境户外", .mountain, 0x345E70, 0xD5ECE4, "NORTH")
+        case .martini: .init("意式车队", .belt, 0x2657B1, 0x63D6ED, "33")
+        case .grid: .init("格旗起跑", .checker, 0x292D3B, 0xE5FD67, "GRID")
+        case .rally: .init("尘土拉力", .rally, 0xA64432, 0xFBD08A, "19")
+        case .numberZero: .init("零号原型", .number, 0x273832, 0xB1DE83, "00")
+        case .numberEight: .init("八号领跑", .roundel, 0xB84347, 0xFFDBA1, "08")
+        case .typeR: .init("R 字档案", .letter, 0x3B4380, 0xD4C9F3, "R")
+        case .polaroid: .init("彩色底片", .film, 0x3E556B, 0xEAAE5A, "35")
+        case .sakura: .init("樱吹雪", .blossom, 0x9D466D, 0xFFC9DC, "SAKURA")
+        case .comet: .init("银尾彗星", .comet, 0x425384, 0xABDDF2, "COMET")
+        default: nil
+        }
+    }
+}
+
+private struct GarageWrap {
+    enum Motif {
+        case radish, sound, pulse, ghost, panda, koi, orca, tiger, monogram, signature, mountain
+        case belt, checker, rally, number, roundel, letter, film, blossom, comet
+    }
+
+    let title: String
+    let motif: Motif
+    let primary: Int
+    let accent: Int
+    let mark: String
+
+    init(_ title: String, _ motif: Motif, _ primary: Int, _ accent: Int, _ mark: String) {
+        self.title = title
+        self.motif = motif
+        self.primary = primary
+        self.accent = accent
+        self.mark = mark
+    }
+
+    func drawHood(in context: CGContext) {
+        let canvas = DoorCanvas(context: context, mirrored: false)
+        if [.belt, .checker, .rally, .roundel, .number].contains(motif) {
+            canvas.polygon(primary, [(0.72, 0.479), (1, 0.470), (1, 0.503), (0.79, 0.508)])
+            canvas.polygon(accent, [(0.77, 0.515), (1, 0.511), (1, 0.524), (0.80, 0.530)])
+        } else {
+            canvas.spark(accent, x: 0.89, y: 0.50, size: 0.035)
+        }
+    }
+
+    func draw(in context: CGContext, mirrored: Bool) {
+        let canvas = DoorCanvas(context: context, mirrored: mirrored)
+        let cream = 0xFFF5E5
+        let black = 0x252331
+        switch motif {
+        case .radish, .ghost, .panda:
+            canvas.ribbon(motif == .ghost ? primary : accent, lift: 0.019, thickness: motif == .ghost ? 0.13 : 0.066)
+            canvas.ribbon(motif == .ghost ? 0xC2AADF : primary, lift: -0.019, thickness: 0.049)
+            canvas.oval(motif == .radish ? 0xF68BAC : cream, 0.40, 0.249, 0.18, 0.096)
+            if motif == .radish {
+                canvas.oval(accent, 0.46, 0.329, 0.037, 0.060)
+                canvas.oval(0x378B68, 0.50, 0.326, 0.061, 0.036)
+                canvas.polygon(0xF68BAC, [(0.439, 0.271), (0.471, 0.221), (0.535, 0.264)])
+            } else if motif == .panda {
+                canvas.oval(black, 0.409, 0.316, 0.050, 0.037)
+                canvas.oval(black, 0.521, 0.316, 0.050, 0.037)
+                canvas.oval(black, 0.438, 0.275, 0.034, 0.028)
+                canvas.oval(black, 0.510, 0.275, 0.034, 0.028)
+            } else {
+                canvas.polygon(cream, [(0.41, 0.279), (0.401, 0.229), (0.465, 0.247), (0.513, 0.225), (0.575, 0.252), (0.568, 0.292)])
+            }
+            canvas.oval(black, 0.446, 0.283, 0.013, 0.013)
+            canvas.oval(black, 0.519, 0.283, 0.013, 0.013)
+            canvas.spark(cream, x: 0.62, y: 0.316, size: 0.018)
+            canvas.spark(cream, x: 0.35, y: 0.295, size: 0.015)
+            canvas.text(mark, x: 0.68, y: 0.275, size: 0.030, color: black)
+        case .sound, .pulse:
+            canvas.ribbon(primary, lift: 0.013, thickness: 0.090)
+            for index in 0..<25 {
+                let x = 0.20 + CGFloat(index) * 0.024
+                let envelope = 1 - CGFloat(abs(index - 12)) / 15
+                let h = 0.009 + abs(sin(CGFloat(index) * 1.9)) * (0.016 + 0.054 * envelope)
+                canvas.oval(index.isMultiple(of: 3) ? cream : accent, x, 0.26 - h / 2, 0.007, h)
+            }
+            canvas.text(mark, x: 0.49, y: 0.321, size: 0.034, color: cream)
+        case .koi, .orca:
+            canvas.ribbon(primary, lift: -0.014, thickness: 0.080)
+            canvas.ribbon(accent, lift: -0.003, thickness: 0.013)
+            for i in 0..<(motif == .koi ? 3 : 2) {
+                let x = 0.33 + CGFloat(i) * 0.145
+                let y = i.isMultiple(of: 2) ? 0.300 : 0.253
+                canvas.oval(cream, x, y, 0.128, 0.045)
+                canvas.oval(primary, x + 0.029, y + 0.013, 0.069, 0.031)
+                canvas.polygon(accent, [(x + 0.020, y + 0.022), (x - 0.027, y + 0.041), (x - 0.023, y + 0.005)])
+                canvas.oval(black, x + 0.104, y + 0.024, 0.009, 0.010)
+            }
+        case .tiger:
+            canvas.ribbon(accent, lift: 0.010, thickness: 0.105)
+            for i in 0..<9 {
+                let x = 0.13 + CGFloat(i) * 0.078
+                let y = 0.24 + sin(CGFloat(i) * 0.84) * 0.038
+                canvas.polygon(i.isMultiple(of: 3) ? black : primary,
+                               [(x, y + 0.071), (x + 0.066, y + 0.063), (x + 0.027, y - 0.015), (x + 0.025, y + 0.038)])
+            }
+        case .monogram, .signature, .letter:
+            canvas.ribbon(primary, lift: 0.014, thickness: 0.104)
+            canvas.ribbon(accent, lift: 0.066, thickness: 0.012)
+            if motif == .monogram {
+                for row in 0..<2 {
+                    for col in 0..<8 {
+                        canvas.spark(accent, x: 0.22 + CGFloat(col) * 0.078, y: 0.241 + CGFloat(row) * 0.045, size: 0.010)
+                    }
+                }
+            }
+            canvas.text(mark, x: 0.49, y: 0.286, size: motif == .letter ? 0.108 : 0.054, color: cream, serif: motif == .signature)
+        case .mountain, .rally:
+            canvas.polygon(primary, [(0.08, 0.180), (0.23, 0.222), (0.39, 0.345), (0.49, 0.294), (0.59, 0.347), (0.70, 0.269), (0.89, 0.281), (0.78, 0.181)])
+            canvas.polygon(accent, [(0.30, 0.272), (0.39, 0.345), (0.47, 0.303), (0.40, 0.307), (0.36, 0.275)])
+            canvas.polygon(accent, [(0.51, 0.300), (0.59, 0.347), (0.67, 0.290), (0.60, 0.309), (0.58, 0.294)])
+            canvas.text(mark, x: 0.56, y: 0.252, size: 0.044, color: cream)
+        case .belt, .checker, .number, .roundel:
+            canvas.polygon(primary, [(0.05, 0.205), (0.38, 0.245), (0.89, 0.337), (0.81, 0.277), (0.52, 0.212), (0.06, 0.175)])
+            canvas.polygon(accent, [(0.09, 0.222), (0.39, 0.261), (0.90, 0.356), (0.88, 0.338), (0.38, 0.246), (0.06, 0.210)])
+            if motif == .checker {
+                for row in 0..<3 {
+                    for col in 0..<9 where (row + col).isMultiple(of: 2) {
+                        let x = 0.16 + CGFloat(col) * 0.038
+                        let y = 0.22 + CGFloat(row) * 0.020 + CGFloat(col) * 0.007
+                        canvas.polygon(cream, [(x, y), (x + 0.034, y + 0.006), (x + 0.043, y + 0.025), (x + 0.009, y + 0.019)])
+                    }
+                }
+                canvas.text(mark, x: 0.61, y: 0.284, size: 0.042, color: black)
+            } else {
+                if motif == .roundel { canvas.oval(cream, 0.407, 0.228, 0.170, 0.124) }
+                if motif == .number { canvas.polygon(primary, [(0.37, 0.224), (0.56, 0.224), (0.61, 0.347), (0.42, 0.347)]) }
+                canvas.text(mark, x: 0.49, y: 0.292, size: 0.090, color: motif == .roundel ? black : motif == .number ? accent : cream)
+            }
+        case .film:
+            canvas.ribbon(primary, lift: 0.01, thickness: 0.105)
+            for i in 0..<12 {
+                let x = 0.18 + CGFloat(i) * 0.053
+                let color = [accent, 0xF17C83, 0x68C7AC, 0x72B7E6][i % 4]
+                canvas.polygon(color, [(x, 0.231), (x + 0.045, 0.231), (x + 0.063, 0.303), (x + 0.018, 0.303)])
+                canvas.oval(cream, x + 0.020, 0.312, 0.014, 0.007)
+            }
+        case .blossom, .comet:
+            canvas.ribbon(primary, lift: 0.010, thickness: 0.105)
+            canvas.ribbon(accent, lift: 0.004, thickness: 0.032)
+            for i in 0..<13 {
+                let x = 0.19 + CGFloat(i) * 0.052
+                let y = 0.268 + sin(CGFloat(i) * 2.37) * 0.057
+                let size: CGFloat = i.isMultiple(of: 3) ? 0.020 : 0.010
+                if motif == .blossom {
+                    for petal in 0..<5 {
+                        let angle = CGFloat(petal) * 2 * .pi / 5
+                        canvas.oval(accent, x + cos(angle) * size, y + sin(angle) * size * 0.64, size, size * 0.64)
+                    }
+                    canvas.oval(cream, x, y, size * 0.65, size * 0.46)
+                } else {
+                    canvas.spark(i.isMultiple(of: 3) ? accent : cream, x: x, y: y, size: size)
+                }
+            }
+        }
+    }
+}
+
+private struct DoorCanvas {
+    let context: CGContext
+    let mirrored: Bool
+
+    func polygon(_ color: Int, _ points: [(CGFloat, CGFloat)]) {
+        let path = CGMutablePath()
+        path.addLines(between: points.map { CGPoint(x: $0.0, y: $0.1) })
+        path.closeSubpath()
+        context.setFillColor(GaragePaint.color(color).cgColor)
+        context.addPath(path)
+        context.fillPath()
+    }
+
+    func oval(_ color: Int, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) {
+        context.setFillColor(GaragePaint.color(color).cgColor)
+        context.fillEllipse(in: CGRect(x: x, y: y, width: width, height: height))
+    }
+
+    func spark(_ color: Int, x: CGFloat, y: CGFloat, size: CGFloat) {
+        let height = size * 0.74
+        polygon(color, [(x - size, y), (x - 0.23 * size, y - 0.23 * height), (x, y - height),
+                        (x + 0.23 * size, y - 0.23 * height), (x + size, y), (x + 0.23 * size, y + 0.23 * height),
+                        (x, y + height), (x - 0.23 * size, y + 0.23 * height)])
+    }
+
+    func ribbon(_ color: Int, lift: CGFloat, thickness: CGFloat) {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 0.08, y: 0.18 + lift))
+        path.addCurve(to: CGPoint(x: 0.89, y: 0.29 + lift), control1: CGPoint(x: 0.35, y: 0.30 + lift), control2: CGPoint(x: 0.62, y: 0.19 + lift))
+        path.addCurve(to: CGPoint(x: 0.08, y: 0.18 + lift), control1: CGPoint(x: 0.61, y: 0.23 + lift + thickness), control2: CGPoint(x: 0.32, y: 0.25 + lift + thickness))
+        context.setFillColor(GaragePaint.color(color).cgColor)
+        context.addPath(path)
+        context.fillPath()
+    }
+
+    func text(_ value: String, x: CGFloat, y: CGFloat, size: CGFloat, color: Int, serif: Bool = false) {
+        let fontName = (serif ? "Georgia-BoldItalic" : "HelveticaNeue-CondensedBlack") as CFString
+        let attributes: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName(fontName, 64, nil),
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): GaragePaint.color(color).cgColor,
+        ]
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: value, attributes: attributes))
+        let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        let scaleX = size / 84
+        let scaleY = size / 60
+        context.saveGState()
+        context.translateBy(x: x, y: y)
+        context.scaleBy(x: mirrored ? scaleX : -scaleX, y: scaleY)
+        context.textMatrix = .identity
+        context.textPosition = CGPoint(x: -bounds.midX, y: -bounds.midY)
+        CTLineDraw(line, context)
+        context.restoreGState()
     }
 }
 

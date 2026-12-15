@@ -17,6 +17,16 @@ struct NinebotSettingsView: View {
         }
     }
 
+    private var appBuildLabel: String {
+        let info = Bundle.main
+        let version = info.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+        let build = info.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+        let commit = info.object(forInfoDictionaryKey: "NinePlusSourceCommit") as? String
+        let label = "NinePlus v\(version) · 构建 \(build)"
+        if let commit, !commit.isEmpty { return "\(label) · \(commit.prefix(7))" }
+        return label
+    }
+
     private var settingsContent: some View {
         ScrollView {
             VStack(spacing: 14) {
@@ -120,6 +130,11 @@ struct NinebotSettingsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
                 .ninePlusCard(cornerRadius: 24)
+
+                Text(appBuildLabel)
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
             }
             .padding(16)
             .padding(.bottom, 18)

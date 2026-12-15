@@ -83,6 +83,14 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 
 mkdir -p "$WORK_DIR/Payload"
 ditto "$APP_PATH" "$WORK_DIR/Payload/${SCHEME}.app"
+PACKAGED_APP="$WORK_DIR/Payload/${SCHEME}.app"
+WIDGET_INFO="$PACKAGED_APP/PlugIns/NinebotWidgets.appex/Info.plist"
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$WIDGET_INFO")" == "$VERSION" ]]
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$WIDGET_INFO")" == "$BUILD" ]]
+if [[ -n "${GITHUB_SHA:-}" ]]; then
+  [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+  plutil -insert NinePlusSourceCommit -string "$GITHUB_SHA" "$PACKAGED_APP/Info.plist"
+fi
 (
   cd "$WORK_DIR"
   /usr/bin/zip -qry "$WORK_DIR/$IPA_BASENAME" Payload

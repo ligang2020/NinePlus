@@ -852,8 +852,11 @@ final class NinebotViewModel: ObservableObject {
     }
 
     func selectVehicle(sn: String) {
+        guard dashboard.selectedSN != sn, dashboard.vehicles.contains(where: { $0.vehicle.sn == sn }) else { return }
+        // A selection changes the preferred snapshot, not the snapshots or ride history.
+        store.saveSelectedVehicle(sn)
         dashboard.selectedSN = sn
-        saveDashboard(dashboard)
+        NinebotChargingLiveActivityManager.sync(with: dashboard)
         WidgetCenter.shared.reloadAllTimelines()
     }
 
