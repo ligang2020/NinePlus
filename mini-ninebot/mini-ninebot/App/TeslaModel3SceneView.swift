@@ -72,7 +72,8 @@ struct TeslaModel3SceneView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> SCNView {
-        let view = SCNView(frame: .zero)
+        let view = StageView(frame: .zero)
+        view.coordinator = context.coordinator
         view.backgroundColor = .clear
         view.isOpaque = false
         view.antialiasingMode = .multisampling2X
@@ -89,6 +90,15 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             isDay: isDay, motion: !reduceMotion && scenePhase == .active, entranceID: entranceID,
             backdrop: backdrop, paintHex: paintHex, paintFinish: paintFinish, livery: livery, caliper: caliper, cabin: cabin
         )
+    }
+
+    private final class StageView: SCNView {
+        weak var coordinator: Coordinator?
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            coordinator?.resize(to: bounds.size)
+        }
     }
 
     @MainActor
@@ -115,6 +125,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         private var allowsMomentum = true
         private var heading: CGFloat = 0
         private var zoom: CGFloat = 1
+        private var viewport = CGSize(width: 370, height: 298)
         private var lastPaint: PaintAppearance?
         private let key = SCNLight()
         private let fill = SCNLight()
@@ -126,6 +137,8 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         private let drivingEffects = HighlandDrivingEffects()
         private let cabinLight = SCNLight()
         private var lastCabin = HighlandCabin()
+        private let headlightStrips = SCNNode()
+        private let headlightPools = SCNNode()
         private var spotlights = [SCNLight]()
         private var lastEntranceID: String?
         private var lastAppearance: Appearance?
@@ -169,15 +182,15 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             cabinLightNode.light = cabinLight
             rig.addChildNode(cabinLightNode)
 
-            target.position = SCNVector3(0, 0.35, 0)
+            target.position = SCNVector3(0.04, 0.35, 0.04)
             scene.rootNode.addChildNode(target)
             camera.camera = SCNCamera()
-            camera.camera?.fieldOfView = 38
+            camera.camera?.fieldOfView = 33
             camera.camera?.projectionDirection = .horizontal
             camera.camera?.wantsHDR = true
             camera.camera?.bloomIntensity = 0.08
             camera.camera?.bloomThreshold = 1.25
-            camera.position = SCNVector3(5.7, 2.45, -6.5)
+            camera.position = SCNVector3(4.50, 2.45, -7.42)
             let lookAt = SCNLookAtConstraint(target: target)
             lookAt.isGimbalLockEnabled = true
             camera.constraints = [lookAt]
@@ -206,7 +219,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             // Layer chassis and tyre contact shadows on the same plane as the asphalt.
             let shadowMaterial = SCNMaterial()
             shadowMaterial.lightingModel = .constant
-            shadowMaterial.diffuse.contents = Self.contactShadow()
+            shadowMaterial.diffuse.contents = Self.softPool(color: .black, centerOpacity: 0.77, midOpacity: 0.47)
             shadowMaterial.blendMode = .alpha
             shadowMaterial.writesToDepthBuffer = false
             let shadow = SCNPlane(width: 5.5, height: 2.9)
@@ -254,6 +267,12 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             fillNode.eulerAngles = SCNVector3(-0.53, 2.25, 0)
             scene.rootNode.addChildNode(fillNode)
 
+            headlightStrips.isHidden = true
+            headlightPools.isHidden = true
+            rig.addChildNode(headlightStrips)
+            rig.addChildNode(headlightPools)
+            if mesh != nil { installHeadlightEffects() }
+
             for z: Float in [-0.66, 0.66] {
                 let light = SCNLight()
                 light.type = .spot
@@ -276,6 +295,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                     weather: TeslaWeather?, isDay: Bool, motion: Bool, entranceID: String?,
                     backdrop: GarageBackdrop, paintHex: Int, paintFinish: GaragePaintFinish,
                     livery: GarageLivery, caliper: GarageCaliper, cabin: HighlandCabin) {
+            let driving = driving && !charging
             allowsMomentum = motion
             let charging = charging && !driving
             if lastCaliper != caliper {
@@ -306,9 +326,9 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                     default: floor.diffuse.contents = Self.asphaltTexture
                     }
                 }
-                floor.multiply.contents = surface == nil && !wet
-                    ? GaragePaint.color(backdrop.floor)
-                    : GaragePaint.color(isDay ? 0xFFFFFF : 0x74869A)
+                floor.multiply.contents = GaragePaint.color(
+                    surface == nil ? (isDay ? (wet ? 0xBAC7D3 : 0xE3E8EC) : 0x92A3B5) : (isDay ? 0xFFFFFF : 0x74869A)
+                )
                 floor.roughness.contents = wet ? 0.41 : 0.94
                 let overcast = snowy || wet || weather == .cloudy
                 key.intensity = isDay ? (overcast ? 565 : 660) : 400
@@ -320,13 +340,16 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 if previous?.backdrop != backdrop || previous?.isDay != isDay {
                     scene.lightingEnvironment.contents = Self.environment(for: backdrop, daylight: isDay)
                 }
-                mesh?.lamps.forEach { $0.emission.intensity = driving ? (isDay ? 2.1 : 2.7) : 0 }
+                mesh?.lamps.forEach { $0.emission.intensity = driving ? 2.8 : 0 }
+                headlightStrips.isHidden = !driving
+                headlightPools.isHidden = !driving
+                headlightPools.opacity = isDay ? 0.33 : 0.67
                 mesh?.tailLamps.forEach { $0.emission.intensity = driving || charging ? (isDay ? 2.2 : 2.8) : 0 }
                 spotlights.forEach { $0.intensity = driving ? (isDay ? 350 : 920) : 0 }
                 SCNTransaction.commit()
                 // Selection can change the vehicle state. Keep the base floor under its rig
                 // at the same opacity while the road markings and wheels change independently.
-                let opacity: CGFloat = surface == .ice ? 0.94 : snowy ? 0.78 : wet ? 0.54 : 0.38
+                let opacity: CGFloat = surface == .ice ? 0.94 : snowy ? 0.78 : wet ? 0.61 : 0.60
                 if groundOpacity != opacity || !motion {
                     let visibleOpacity = groundNode.presentation.opacity
                     groundNode.removeAction(forKey: "surfaceOpacity")
@@ -645,8 +668,76 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             return true
         }
 
+        func resize(to size: CGSize) {
+            guard size.width > 0, size.height > 0, size != viewport else { return }
+            viewport = size
+            updateCameraFraming(charging: lastAppearance?.charging == true)
+        }
+
         private func updateCameraFraming(charging: Bool) {
-            camera.camera?.fieldOfView = (charging ? 44 : 38) / zoom
+            // Horizontal FOV keeps the default car width stable across phones.
+            // Reserve vertical room in wide previews and room for the charger.
+            let aspect = viewport.width / viewport.height
+            let baseAngle: CGFloat = charging ? 44 : 33
+            let horizontalTangent = tan(baseAngle * .pi / 360)
+            let fitted = horizontalTangent * max(1, aspect / (charging ? 1.7 : 1.65))
+            let fieldOfView = 360 * atan(fitted / zoom) / .pi
+            SCNTransaction.begin()
+            SCNTransaction.disableActions = true
+            camera.camera?.fieldOfView = fieldOfView
+            SCNTransaction.commit()
+        }
+
+        private func installHeadlightEffects() {
+            let strip = SCNMaterial()
+            strip.lightingModel = .constant
+            strip.diffuse.contents = UIColor(red: 0.89, green: 0.96, blue: 1, alpha: 1)
+            strip.emission.contents = UIColor(red: 0.62, green: 0.81, blue: 1, alpha: 1)
+            strip.emission.intensity = 1.3
+            strip.isDoubleSided = true
+
+            let pool = SCNMaterial()
+            pool.lightingModel = .constant
+            pool.diffuse.contents = Self.softPool(
+                color: UIColor(red: 0.74, green: 0.86, blue: 1, alpha: 1), centerOpacity: 0.75, midOpacity: 0.26
+            )
+            pool.blendMode = .add
+            pool.writesToDepthBuffer = false
+            let footprint = SCNPlane(width: 3.60, height: 1.07)
+            footprint.firstMaterial = pool
+
+            // Follow the outward-facing edge of the factory lens, clear of the hood.
+            let edge: [(Float, Float, Float)] = [
+                (1.806, 0.690, 0.847), (1.850, 0.673, 0.845), (1.901, 0.653, 0.840),
+                (1.955, 0.637, 0.819), (2.000, 0.631, 0.797), (2.045, 0.625, 0.757),
+                (2.088, 0.621, 0.715), (2.126, 0.615, 0.675), (2.162, 0.609, 0.624),
+                (2.198, 0.604, 0.566), (2.232, 0.599, 0.505)
+            ]
+            for side: Float in [-1, 1] {
+                let vertices = edge.enumerated().flatMap { index, point -> [SCNVector3] in
+                    let width: Float = index == 0 || index == edge.count - 1 ? 0.003 : 0.009
+                    return [SCNVector3(point.0 + 0.012, point.1 + width, side * (point.2 + 0.010)),
+                            SCNVector3(point.0 + 0.012, point.1 - width, side * (point.2 + 0.010))]
+                }
+                let indices: [UInt16] = (0..<(edge.count - 1)).flatMap { index in
+                    let start = UInt16(index * 2)
+                    return [start, start + 1, start + 2, start + 2, start + 1, start + 3]
+                }
+                let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: vertices)],
+                                           elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
+                geometry.firstMaterial = strip
+                let light = SCNNode(geometry: geometry)
+                light.castsShadow = false
+                headlightStrips.addChildNode(light)
+
+                // The matte stage is unlit, so project a feathered footprint onto it.
+                let reflection = SCNNode(geometry: footprint)
+                reflection.position = SCNVector3(3.70, -0.014, side * 0.63)
+                reflection.eulerAngles.x = -.pi / 2
+                reflection.renderingOrder = -25
+                reflection.castsShadow = false
+                headlightPools.addChildNode(reflection)
+            }
         }
 
         private func applyCabin(_ cabin: HighlandCabin, motion: Bool) {
@@ -667,15 +758,15 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             lastCabin = cabin
         }
 
-        private static func contactShadow() -> UIImage {
+        private static func softPool(color: UIColor, centerOpacity: CGFloat, midOpacity: CGFloat) -> UIImage {
             let size = CGSize(width: 128, height: 128)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             return UIGraphicsImageRenderer(size: size, format: format).image { context in
                 let colorSpace = CGColorSpaceCreateDeviceRGB()
-                let colors = [UIColor.black.withAlphaComponent(0.77).cgColor,
-                              UIColor.black.withAlphaComponent(0.47).cgColor,
-                              UIColor.clear.cgColor] as CFArray
+                let colors = [color.withAlphaComponent(centerOpacity).cgColor,
+                              color.withAlphaComponent(midOpacity).cgColor,
+                              color.withAlphaComponent(0).cgColor] as CFArray
                 guard let gradient = CGGradient(colorsSpace: colorSpace, colors: colors, locations: [0, 0.57, 1]) else { return }
                 let center = CGPoint(x: 64, y: 64)
                 context.cgContext.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: 64, options: [])

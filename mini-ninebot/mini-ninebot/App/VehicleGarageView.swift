@@ -341,7 +341,6 @@ private struct GarageStageBackdrop: View {
     var body: some View {
         let weather = appearance.weather(liveWeather)
         GarageStudioArt(theme: appearance.backdrop, isDay: isDay)
-            .overlay { GarageSkyWeather(weather: weather, isDay: isDay) }
             .overlay {
                 GaragePrecipitation(weather: weather, wind: appearance.isManual ? nil : liveWeather?.windSpeed, foreground: false)
             }
