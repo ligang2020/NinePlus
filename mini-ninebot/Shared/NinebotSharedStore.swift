@@ -8,6 +8,7 @@ struct NinebotSharedStore {
         static let loginResult = "ninebot.login.result"
         static let portalLoginResult = "nineplus.portal.login.result"
         static let dashboard = "ninebot.dashboard.snapshot"
+        static let selectedVehicle = "ninebot.dashboard.selectedVehicle"
         static let lastError = "ninebot.last.error"
         static let lastAppRefreshEvent = "ninebot.last.app.refresh.event"
         static let lastWidgetRefreshEvent = "ninebot.last.widget.refresh.event"
@@ -108,8 +109,21 @@ struct NinebotSharedStore {
     }
 
     func loadDashboard() -> NinebotDashboard? {
-        guard let data = defaults.data(forKey: Key.dashboard) else { return nil }
-        return try? decoder.decode(NinebotDashboard.self, from: data)
+        guard let data = defaults.data(forKey: Key.dashboard),
+              let dashboard = try? decoder.decode(NinebotDashboard.self, from: data) else { return nil }
+        return applyingSelectedVehicle(to: dashboard)
+    }
+
+    func saveSelectedVehicle(_ sn: String) {
+        defaults.set(sn, forKey: Key.selectedVehicle)
+    }
+
+    private func applyingSelectedVehicle(to dashboard: NinebotDashboard) -> NinebotDashboard {
+        guard let sn = defaults.string(forKey: Key.selectedVehicle),
+              dashboard.vehicles.contains(where: { $0.vehicle.sn == sn }) else { return dashboard }
+        var result = dashboard
+        result.selectedSN = sn
+        return result
     }
 
     @discardableResult
@@ -120,7 +134,7 @@ struct NinebotSharedStore {
         // with "-- km" on the home screen.
         let dashboardWithCachedVehicles = preservingCachedVehicles(in: dashboard)
         let dashboardWithPreservedDetails = preservingKnownHomeDetails(in: dashboardWithCachedVehicles)
-        let archivedDashboard = dashboardWithArchivedInterfaceRides(dashboardWithPreservedDetails)
+        let archivedDashboard = dashboardWithArchivedInterfaceRides(applyingSelectedVehicle(to: dashboardWithPreservedDetails))
         guard let data = try? encoder.encode(archivedDashboard) else { return archivedDashboard }
         defaults.set(data, forKey: Key.dashboard)
         defaults.removeObject(forKey: Key.lastError)

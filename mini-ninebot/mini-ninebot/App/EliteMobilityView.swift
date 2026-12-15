@@ -243,6 +243,7 @@ private struct EliteHomeView: View {
             VStack(spacing: 14) {
                 EliteHomeHeader(
                     snapshot: snapshot,
+                    weather: weatherModel.weather(for: snapshot),
                     isRefreshing: model.isLoading || model.isRefreshingDashboard,
                     onRefresh: { Task { await model.refreshDashboard() } },
                     onVehiclePicker: { isShowingVehiclePicker = true },
@@ -252,7 +253,7 @@ private struct EliteHomeView: View {
                 if let snapshot {
                     VehicleGarageView(
                         snapshot: snapshot,
-                        liveWeather: weatherModel.weather,
+                        liveWeather: weatherModel.weather(for: snapshot),
                         entranceID: "\(snapshot.vehicle.sn):\(entranceToken.uuidString)"
                     )
                     .padding(.horizontal, -8)
@@ -338,6 +339,7 @@ private struct EliteHomeView: View {
 
 private struct EliteHomeHeader: View {
     var snapshot: NinebotVehicleSnapshot?
+    var weather: NinebotWeather?
     var isRefreshing: Bool
     var onRefresh: () -> Void
     var onVehiclePicker: () -> Void
@@ -376,14 +378,19 @@ private struct EliteHomeHeader: View {
                                                    time: .shortened)
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 6) {
-                                Text("车辆总览")
-                                Text("·").accessibilityHidden(true)
-                                Text("更新 \(time)").monospacedDigit()
+                                Text("车辆总览 · 更新 \(time)").monospacedDigit()
+                                environmentalMetrics
                             }
                             .fixedSize(horizontal: true, vertical: false)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("车辆总览")
-                                Text("更新 \(time)").monospacedDigit()
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("车辆总览 · 更新 \(time)").monospacedDigit()
+                                ViewThatFits(in: .horizontal) {
+                                    environmentalMetrics.fixedSize(horizontal: true, vertical: false)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        uvChip
+                                        aqiChip
+                                    }
+                                }
                             }
                         }
                         .font(.caption2.weight(.medium))
@@ -413,6 +420,35 @@ private struct EliteHomeHeader: View {
         }
         .padding(.top, 4)
     }
+
+    private var environmentalMetrics: some View {
+        HStack(spacing: 4) {
+            uvChip
+            aqiChip
+        }
+    }
+
+    private var uvChip: some View {
+        let value = weather?.uvIndex?.formatted(.number.precision(.fractionLength(0...1))) ?? "—"
+        return metricChip("UV \(value)", icon: "sun.max", label: "紫外线指数 \(value)", highlighted: (weather?.uvIndex ?? 0) >= 6)
+    }
+
+    private var aqiChip: some View {
+        let value = weather?.usAQI?.formatted() ?? "—"
+        return metricChip("AQI \(value)", icon: "aqi.medium", label: "空气质量指数 US AQI \(value)", highlighted: (weather?.usAQI ?? 0) > 100)
+    }
+
+    private func metricChip(_ title: String, icon: String, label: String, highlighted: Bool) -> some View {
+        Label(title, systemImage: icon)
+            .labelStyle(.titleAndIcon)
+            .font(.caption2.weight(.semibold).monospacedDigit())
+            .foregroundStyle(Color.elitePrimaryText)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 3)
+            .background(highlighted ? Color.orange.opacity(0.23) : Color.eliteSurfaceHigh, in: .capsule)
+            .accessibilityLabel(label)
+    }
+
 }
 
 /// The supplied vehicle artwork treats 06:00 through 18:59 as daytime.
@@ -910,7 +946,7 @@ private struct EliteChargeView: View {
                 }
 
                 if let snapshot {
-                    VehicleGarageView(snapshot: snapshot, liveWeather: weatherModel.weather, chargingPage: true)
+                    VehicleGarageView(snapshot: snapshot, liveWeather: weatherModel.weather(for: snapshot), chargingPage: true)
                     EliteChargeFacts(snapshot: snapshot)
                     // The chart is part of the native charging screen.
                     EliteChargingPowerCurveCard(
@@ -1379,7 +1415,7 @@ private struct EliteChargeDetailView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                VehicleGarageView(snapshot: snapshot, liveWeather: weatherModel.weather, chargingPage: true)
+                VehicleGarageView(snapshot: snapshot, liveWeather: weatherModel.weather(for: snapshot), chargingPage: true)
                 EliteChargeFacts(snapshot: snapshot)
             }
             .padding(16)
