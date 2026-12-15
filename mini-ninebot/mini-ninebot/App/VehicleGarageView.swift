@@ -93,16 +93,12 @@ struct VehicleGarageView: View {
 
     private var state: NinebotVehicleState { snapshot.state }
     private var isCharging: Bool { state.isCharging == true }
-    private var isDriving: Bool { !isCharging && state.isLocked == false }
+    // Lock telemetry drives the animation even when the current GPS speed is zero.
+    private var isDriving: Bool { state.isLocked == false && !isCharging }
     private var weather: TeslaWeather? { appearance.weather(liveWeather) }
     private var range: Double? { state.localEstimatedMileage ?? state.endurance ?? state.aiEstimatedMileage }
-    private var foreground: Color { Color(uiColor: GaragePaint.color(0x19242D)) }
-
-    private func ink(_ isDay: Bool) -> Color { isDay ? foreground : .white }
-
-    private func accent(_ isDay: Bool) -> Color {
-        isCharging ? Color(uiColor: GaragePaint.color(isDay ? 0x08634A : 0x87FFC7)) : ink(isDay)
-    }
+    private var ink: Color { .white }
+    private var accent: Color { isCharging ? Color(uiColor: GaragePaint.color(0x87FFC7)) : ink }
 
     var body: some View {
         TimelineView(.everyMinute) { timeline in
@@ -139,12 +135,12 @@ struct VehicleGarageView: View {
         let backdrop = GarageStageBackdrop(appearance: appearance, liveWeather: liveWeather, isDay: isDay)
 
         return VStack(spacing: 0) {
-            header(isDay: isDay)
+            header
                 .padding(.horizontal, 18)
                 .padding(.top, 18)
                 .zIndex(1)
             stage.frame(height: chargingPage ? 265 : 298)
-            footer(isDay: isDay)
+            footer
                 .padding(.horizontal, 18)
                 .padding(.bottom, 17)
         }
@@ -179,27 +175,27 @@ struct VehicleGarageView: View {
         )
     }
 
-    private func header(isDay: Bool) -> some View {
+    private var header: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .top, spacing: 12) {
-                reading(isDay: isDay)
+                reading
                 Spacer(minLength: 4)
-                appearanceButton(isDay: isDay)
+                appearanceButton
             }
             VStack(alignment: .leading, spacing: 10) {
-                appearanceButton(isDay: isDay)
-                reading(isDay: isDay)
+                appearanceButton
+                reading
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .foregroundStyle(ink(isDay))
+        .foregroundStyle(ink)
     }
 
-    private func reading(isDay: Bool) -> some View {
+    private var reading: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(chargingPage ? (isCharging ? "正在充电" : "当前电量") : "预估续航")
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(ink(isDay).opacity(0.85))
+                .foregroundStyle(ink.opacity(0.85))
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(readingValue)
                     .font(.system(size: typeSize.isAccessibilitySize ? 44 : 52, weight: .semibold, design: .rounded))
@@ -209,7 +205,7 @@ struct VehicleGarageView: View {
                     .font(.title3.weight(.semibold))
             }
             .lineLimit(1)
-            .foregroundStyle(accent(isDay))
+            .foregroundStyle(accent)
             .accessibilityElement(children: .combine)
             if !chargingPage, state.battery != nil {
                 ProgressView(value: state.batteryFraction)
@@ -220,9 +216,9 @@ struct VehicleGarageView: View {
             }
             Text(chargingPage ? (isCharging ? state.chargingPowerText : "未连接充电器") : "\(state.primaryStatusText) · \(state.batteryText)")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(ink(isDay).opacity(0.85))
+                .foregroundStyle(ink.opacity(0.85))
         }
-        .shadow(color: .black.opacity(isDay ? 0 : 0.35), radius: 8, y: 2)
+        .shadow(color: .black.opacity(0.44), radius: 8, y: 2)
     }
 
     private var readingValue: String {
@@ -230,7 +226,7 @@ struct VehicleGarageView: View {
         return range.flatMap { $0.isFinite && $0 >= 0 ? $0.formatted(.number.precision(.fractionLength(0))) : nil } ?? "--"
     }
 
-    private func appearanceButton(isDay: Bool) -> some View {
+    private var appearanceButton: some View {
         Button {
             showsAppearance = true
         } label: {
@@ -242,35 +238,35 @@ struct VehicleGarageView: View {
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
             .background(.ultraThinMaterial, in: .capsule)
-            .environment(\.colorScheme, isDay ? .light : .dark)
+            .environment(\.colorScheme, .dark)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("场景与外观")
         .accessibilityValue(isManual ? "手动天气" : "实时天气")
     }
 
-    private func footer(isDay: Bool) -> some View {
+    private var footer: some View {
         VStack(alignment: .leading, spacing: 9) {
             if chargingPage {
                 ProgressView(value: state.batteryFraction)
-                    .tint(accent(isDay))
+                    .tint(accent)
                     .accessibilityLabel("当前电量")
                     .accessibilityValue(state.batteryText)
                 if isCharging {
                     ViewThatFits(in: .horizontal) {
-                        HStack { timeToCharge; Spacer(minLength: 12); fullRange(isDay: isDay) }
-                        VStack(alignment: .leading, spacing: 5) { timeToCharge; fullRange(isDay: isDay) }
+                        HStack { timeToCharge; Spacer(minLength: 12); fullRange }
+                        VStack(alignment: .leading, spacing: 5) { timeToCharge; fullRange }
                     }
                 } else {
                     Text("预估续航 \(state.localEstimatedMileageText)")
                 }
             } else if weather == .ice {
                 Label("路面结冰风险", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Color(uiColor: GaragePaint.color(isDay ? 0x82501A : 0xFFD280)))
+                    .foregroundStyle(Color(uiColor: GaragePaint.color(0xFFD280)))
             }
         }
         .font(.footnote.weight(.semibold))
-        .foregroundStyle(ink(isDay).opacity(0.90))
+        .foregroundStyle(ink.opacity(0.90))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -287,10 +283,10 @@ struct VehicleGarageView: View {
         Text("预计充满 \(state.estimatedFullChargeTimeText)")
     }
 
-    @ViewBuilder private func fullRange(isDay: Bool) -> some View {
+    @ViewBuilder private var fullRange: some View {
         if let range = eliteFullChargeRange(for: state) {
             Text("满电约 \(range.formatted(.number.precision(.fractionLength(0)))) km")
-                .foregroundStyle(accent(isDay))
+                .foregroundStyle(accent)
         }
     }
 
@@ -446,7 +442,7 @@ private struct GarageAppearanceView: View {
             if previewReady {
                 stage
             } else {
-                ProgressView().tint(isDay ? .black : .white)
+                ProgressView().tint(.white)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityLabel("正在载入车模")
             }
@@ -461,8 +457,11 @@ private struct GarageAppearanceView: View {
         .overlay(alignment: .bottomLeading) {
             Text(panel == .trim ? draft.livery.title : draft.backdrop.title)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(isDay ? .black : .white)
-                .padding(12)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(.black.opacity(0.52), in: .capsule)
+                .padding(10)
                 .allowsHitTesting(false)
         }
         .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.12)).allowsHitTesting(false) }
@@ -493,7 +492,7 @@ private struct GarageAppearanceView: View {
                     .aspectRatio(1.50, contentMode: .fit)
                     .background { GarageStudioArt(theme: backdrop, isDay: isDay) }
                     .overlay(alignment: .bottom) {
-                        Image(draft.livery.previewAsset)
+                        Image("GarageCarPreview")
                             .resizable()
                             .scaledToFit()
                             .brightness(isDay ? 0 : -0.17)
@@ -591,7 +590,7 @@ private struct GarageAppearanceView: View {
 
     private var trimControls: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("车身拉花").font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Text("车身拉花 · 20 套").font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
                 ForEach(GarageLivery.allCases) { livery in
                     liveryOption(livery)
@@ -613,9 +612,9 @@ private struct GarageAppearanceView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Image(livery.previewAsset)
                     .resizable()
-                    .aspectRatio(2.35, contentMode: .fit)
+                    .aspectRatio(1.72, contentMode: .fit)
                     .frame(maxWidth: .infinity)
-                    .background(.gray.opacity(colorScheme == .dark ? 0.23 : 0.13), in: .rect(cornerRadius: 10))
+                    .background(Color(uiColor: GaragePaint.color(0x171B24)), in: .rect(cornerRadius: 10))
                     .accessibilityHidden(true)
                 HStack(spacing: 4) {
                     Text(livery.title)
@@ -658,33 +657,44 @@ enum GaragePaint {
 // The model wraps this texture around the body. U runs from the tail to the nose.
 // V=0.5 is the centerline and V=0.25 and 0.75 are the visible door faces.
 enum GarageLivery: String, CaseIterable, Identifiable {
-    case plain, sprint, touring, apex, tide, copper, prism, circuit, heritage, pulse, frost
-    case radish, encore, glowstick, ghost, panda, koi, orca, tiger, milano, atelier, alpine
-    case martini, grid, rally, numberZero, numberEight, typeR, polaroid, sakura, comet
+    case plain
+    case volt, lunar, carbon, gulf, rally, endurance, vector, turbo
+    case midnight, rose, chrome, mint, ultramarine, koi, tiger, orca
+    case panda, radish, ghost, astro
 
     var id: Self { self }
     var previewAsset: String { "LiveryPreview-\(rawValue)" }
+    var title: String { design?.title ?? "原色车漆" }
 
-    var title: String {
+    private var design: GarageWrap? {
         switch self {
-        case .plain: "原色车漆"
-        case .sprint: "液态铬银"
-        case .touring: "午夜电台"
-        case .apex: "街头闪电"
-        case .tide: "青柠涂鸦"
-        case .copper: "橘猫出逃"
-        case .prism: "糖果魔方"
-        case .circuit: "像素幽灵"
-        case .heritage: "复古漫画"
-        case .pulse: "霓虹夜跑"
-        case .frost: "极地豹纹"
-        default: collection?.title ?? rawValue
+        case .plain: nil
+        case .volt: .init("荧光切线", .slash, 0x171B22, 0xC8FF30, "VOLT")
+        case .lunar: .init("月面勘测", .racing, 0xDAE0E6, 0xFF663A, "17")
+        case .carbon: .init("赤焰碳黑", .flame, 0x141318, 0xFF4A3D, "IGNITE")
+        case .gulf: .init("海湾复古", .roundel, 0x9FD4ED, 0xF98C35, "07")
+        case .rally: .init("荒原拉力", .racing, 0xCCB89B, 0xAD5839, "52")
+        case .endurance: .init("耐力 24", .roundel, 0x124C47, 0xE5BA69, "24")
+        case .vector: .init("紫电矢量", .slash, 0x291E57, 0xCC8DFF, "VX")
+        case .turbo: .init("蓝线疾驰", .racing, 0x2450A6, 0x62DFF3, "81")
+        case .midnight: .init("午夜声波", .wave, 0x1B2140, 0x68F5D8, "FM")
+        case .rose: .init("玫瑰花火", .petals, 0x65243E, 0xF8C5CF, "ROSE")
+        case .chrome: .init("银弧反射", .wave, 0x344153, 0xDEEAF5, "CHROME")
+        case .mint: .init("薄荷汽水", .bubbles, 0x147F70, 0xBAF3BA, "POP")
+        case .ultramarine: .init("克莱因蓝", .type, 0x233ABD, 0xEEEFFF, "BLUE")
+        case .koi: .init("红锦入浪", .koi, 0xDAD8C9, 0xD7444B, "KOI")
+        case .tiger: .init("橘虎疾影", .tiger, 0xE8803E, 0x272125, "TIGER")
+        case .orca: .init("黑白虎鲸", .orca, 0x111F32, 0x63D5E9, "ORCA")
+        case .panda: .init("熊猫特快", .mascot, 0x31574C, 0xE0F5A4, "PANDA")
+        case .radish: .init("萝卜安可", .mascot, 0x692C5C, 0xF690B7, "ENCORE")
+        case .ghost: .init("幽灵夜班", .mascot, 0x453477, 0xCAA8FF, "BOO")
+        case .astro: .init("星际漫游", .stars, 0x1C2D66, 0xFFA773, "ASTRO")
         }
     }
 
     func texture(paint hex: Int) -> Any {
         let paint = GaragePaint.color(hex)
-        guard self != .plain else { return paint }
+        guard let design else { return paint }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
@@ -694,177 +704,15 @@ enum GarageLivery: String, CaseIterable, Identifiable {
             context.setFillColor(paint.cgColor)
             context.fill(CGRect(origin: .zero, size: size))
             context.scaleBy(x: size.width, y: size.height)
-            drawDecals(in: context)
-        }
-    }
-
-    private func drawDecals(in context: CGContext) {
-        let ink = 0x1D2031, cream = 0xFFF0DA
-        func polygon(_ hex: Int, _ coordinates: [(CGFloat, CGFloat)]) {
-            context.setFillColor(GaragePaint.color(hex).cgColor)
-            context.beginPath()
-            context.addLines(between: coordinates.map { CGPoint(x: $0.0, y: $0.1) })
-            context.closePath()
-            context.fillPath()
-        }
-        func oval(_ hex: Int, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) {
-            context.setFillColor(GaragePaint.color(hex).cgColor)
-            context.fillEllipse(in: CGRect(x: x, y: y, width: width, height: height))
-        }
-        func swoosh(_ hex: Int, _ offset: CGFloat = 0) {
-            let path = CGMutablePath()
-            path.move(to: CGPoint(x: 0.07, y: 0.22 + offset))
-            path.addCurve(to: CGPoint(x: 0.88, y: 0.33 + offset),
-                          control1: CGPoint(x: 0.50, y: 0.40 + offset), control2: CGPoint(x: 0.52, y: 0.22 + offset))
-            path.addCurve(to: CGPoint(x: 0.07, y: 0.22 + offset),
-                          control1: CGPoint(x: 0.57, y: 0.30 + offset), control2: CGPoint(x: 0.48, y: 0.41 + offset))
-            context.addPath(path)
-            context.setFillColor(GaragePaint.color(hex).cgColor)
-            context.fillPath()
-        }
-        func star(_ hex: Int, _ x: CGFloat, _ y: CGFloat, _ radius: CGFloat) {
-            let ry = radius * 0.68
-            polygon(hex, [(x - radius, y), (x - radius * 0.22, y - ry * 0.22), (x, y - ry),
-                          (x + radius * 0.22, y - ry * 0.22), (x + radius, y), (x + radius * 0.22, y + ry * 0.22),
-                          (x, y + ry), (x - radius * 0.22, y + ry * 0.22)])
-        }
-        if self == .apex {
-            polygon(0xF58245, [(0.74, 0.49), (1, 0.45), (1, 0.55), (0.84, 0.52), (0.90, 0.51)])
-        } else if self == .pulse {
-            star(0xBB6BFF, 0.88, 0.50, 0.069)
-        } else if let collection {
-            collection.drawHood(in: context)
-        }
-        for mirror in [false, true] {
-            context.saveGState()
-            if mirror {
-                context.translateBy(x: 0, y: 1)
-                context.scaleBy(x: 1, y: -1)
-            }
-            switch self {
-            case .plain: break
-            case .sprint:
-                swoosh(0x182736, -0.012)
-                swoosh(0x2D5875, 0.005)
-                swoosh(0xABC9DC, 0.022)
-                swoosh(0xF0F8FF, 0.030)
-                star(0x6889A7, 0.48, 0.306, 0.038)
-                star(0x7D9CB5, 0.61, 0.342, 0.018)
-            case .touring:
-                polygon(0x24263F, [(0, 0.32), (0.22, 0.35), (0.65, 0.26), (0.87, 0.24), (1, 0.27), (1, 0.16), (0, 0.16)])
-                for index in 0..<18 {
-                    let x = 0.25 + CGFloat(index) * 0.026
-                    let height = 0.016 + abs(sin(Double(index) * 0.77)) * 0.055
-                    let y = 0.246 - height / 2
-                    context.setFillColor(GaragePaint.color(index.isMultiple(of: 3) ? 0xD78CF8 : 0x55CBDB).cgColor)
-                    context.fill(CGRect(x: x, y: y, width: 0.010, height: height))
-                }
-                star(0xE7DCFC, 0.77, 0.282, 0.033)
-            case .apex:
-                polygon(ink, [(0.05, 0.16), (0.41, 0.35), (0.62, 0.34), (0.54, 0.29), (0.93, 0.30), (0.59, 0.14)])
-                polygon(0xFF7738, [(0.14, 0.185), (0.43, 0.328), (0.57, 0.325), (0.48, 0.269), (0.87, 0.284), (0.55, 0.182)])
-                polygon(cream, [(0.29, 0.22), (0.43, 0.31), (0.50, 0.31), (0.42, 0.255), (0.68, 0.268), (0.52, 0.224)])
-            case .tide:
-                swoosh(ink, -0.052)
-                swoosh(0x6EEC9C, -0.045)
-                swoosh(0xC7F750, -0.021)
-                for (x, y, radius) in [(0.27, 0.30, 0.05), (0.47, 0.31, 0.026), (0.58, 0.24, 0.048), (0.70, 0.29, 0.032)] {
-                    star(0x358D70, x, y, radius)
-                }
-            case .copper:
-                swoosh(0xDB8269, -0.065)
-                // The sill cuts off the low-V part of the door texture.
-                context.translateBy(x: 0, y: 0.035)
-                oval(ink, 0.40, 0.235, 0.23, 0.109)
-                polygon(ink, [(0.410, 0.266), (0.420, 0.354), (0.483, 0.323), (0.553, 0.330), (0.600, 0.354), (0.621, 0.270)])
-                oval(0xF99D54, 0.408, 0.241, 0.214, 0.096)
-                polygon(0xF99D54, [(0.420, 0.268), (0.429, 0.343), (0.488, 0.315), (0.546, 0.322), (0.593, 0.343), (0.613, 0.273)])
-                oval(cream, 0.455, 0.246, 0.115, 0.040)
-                oval(ink, 0.461, 0.282, 0.017, 0.012)
-                oval(ink, 0.549, 0.282, 0.017, 0.012)
-                oval(ink, 0.502, 0.264, 0.022, 0.010)
-                star(0xD56272, 0.69, 0.307, 0.032)
-                star(0xD56272, 0.32, 0.279, 0.023)
-            case .prism:
-                polygon(0xAD7AE4, [(0, 0.20), (0.25, 0.32), (0.44, 0.26), (0.37, 0.17)])
-                polygon(0xE981AA, [(0.28, 0.34), (0.55, 0.32), (0.62, 0.23), (0.44, 0.22)])
-                polygon(0xF1AE62, [(0.55, 0.32), (0.80, 0.34), (0.93, 0.27), (0.63, 0.23)])
-                polygon(0x66C2BE, [(0.43, 0.21), (0.62, 0.22), (0.75, 0.14), (0.55, 0.12)])
-                star(0xFFF3DD, 0.57, 0.27, 0.052)
-            case .circuit:
-                polygon(0x684FC6, [(0.12, 0.17), (0.24, 0.325), (0.67, 0.325), (0.72, 0.27), (0.84, 0.25), (0.84, 0.18)])
-                let sprite = ["..####..", ".######.", "##.##.##", "##.##.##", "########", "########", "##.##.##", "#...#..#"]
-                for (row, pixels) in sprite.enumerated() {
-                    for (column, pixel) in pixels.enumerated() where pixel == "#" {
-                        context.setFillColor(GaragePaint.color(0xB7FAE5).cgColor)
-                        context.fill(CGRect(x: 0.43 + CGFloat(column) * 0.024, y: 0.338 - CGFloat(row) * 0.013, width: 0.024, height: 0.013))
-                    }
-                }
-                star(0xFFD496, 0.32, 0.275, 0.026)
-                star(0xFFD496, 0.68, 0.287, 0.024)
-            case .heritage:
-                polygon(ink, [(0.09, 0.19), (0.2, 0.30), (0.34, 0.26), (0.41, 0.36), (0.50, 0.31), (0.59, 0.35), (0.59, 0.29), (0.89, 0.27), (0.73, 0.22), (0.80, 0.17)])
-                polygon(0xEAB655, [(0.13, 0.20), (0.22, 0.285), (0.35, 0.25), (0.42, 0.34), (0.50, 0.296), (0.57, 0.329), (0.56, 0.278), (0.83, 0.263), (0.70, 0.224), (0.75, 0.18)])
-                for row in 0..<3 {
-                    for column in 0..<8 {
-                        oval(0xB6645D, 0.27 + CGFloat(column) * 0.020, 0.208 + CGFloat(row) * 0.011, 0.007, 0.0045)
-                    }
-                }
-                star(cream, 0.51, 0.25, 0.055)
-            case .pulse:
-                polygon(0x292240, [(0, 0.16), (1, 0.16), (1, 0.30), (0.66, 0.25), (0.50, 0.34), (0.36, 0.26), (0, 0.29)])
-                swoosh(0xC355E9, -0.047)
-                swoosh(0xFC94DB, -0.035)
-                swoosh(0x56DFD9, -0.020)
-                star(0xF9CDFA, 0.61, 0.28, 0.028)
-            case .frost:
-                polygon(0x6EACBF, [(0, 0.13), (1, 0.13), (0.78, 0.29), (0.61, 0.26), (0.43, 0.36), (0.20, 0.34), (0, 0.29)])
-                for (x, y, width) in [(0.19, 0.265, 0.075), (0.26, 0.304, 0.054), (0.29, 0.237, 0.070), (0.36, 0.278, 0.069), (0.42, 0.316, 0.056), (0.45, 0.230, 0.071), (0.52, 0.268, 0.061), (0.59, 0.211, 0.051), (0.62, 0.246, 0.058), (0.70, 0.214, 0.060)] {
-                    oval(0x254D61, x, y, width, width * 0.52)
-                    oval(0xBDE7E9, x + width * 0.22, y + width * 0.13, width * 0.64, width * 0.28)
-                }
-            default:
-                collection?.draw(in: context, mirrored: mirror)
-
-            }
-            context.restoreGState()
-        }
-    }
-}
-
-
-private extension GarageLivery {
-    var collection: GarageWrap? {
-        switch self {
-        case .radish: .init("萝卜乐队", .radish, 0xE9628E, 0x63BF86, "MAY")
-        case .encore: .init("五月安可", .sound, 0x8A6EE2, 0xEDBCE3, "ENCORE")
-        case .glowstick: .init("蓝色荧光海", .pulse, 0x425BCC, 0x86F1EF, "LIVE")
-        case .ghost: .init("软糖幽灵", .ghost, 0x8D76B3, 0xF4ECF4, "BOO")
-        case .panda: .init("熊猫急送", .panda, 0x305C43, 0xDEF4B5, "PANDA")
-        case .koi: .init("锦鲤来信", .koi, 0xB94047, 0xF8D098, "KOI")
-        case .orca: .init("深海虎鲸", .orca, 0x244A76, 0x89DAEC, "ORCA")
-        case .tiger: .init("山林虎纹", .tiger, 0xD58236, 0xF9D676, "WILD")
-        case .milano: .init("米兰社团", .monogram, 0x74364E, 0xF6C590, "MLN")
-        case .atelier: .init("巴黎工坊", .signature, 0x303841, 0xDFC49B, "ATELIER")
-        case .alpine: .init("北境户外", .mountain, 0x345E70, 0xD5ECE4, "NORTH")
-        case .martini: .init("意式车队", .belt, 0x2657B1, 0x63D6ED, "33")
-        case .grid: .init("格旗起跑", .checker, 0x292D3B, 0xE5FD67, "GRID")
-        case .rally: .init("尘土拉力", .rally, 0xA64432, 0xFBD08A, "19")
-        case .numberZero: .init("零号原型", .number, 0x273832, 0xB1DE83, "00")
-        case .numberEight: .init("八号领跑", .roundel, 0xB84347, 0xFFDBA1, "08")
-        case .typeR: .init("R 字档案", .letter, 0x3B4380, 0xD4C9F3, "R")
-        case .polaroid: .init("彩色底片", .film, 0x3E556B, 0xEAAE5A, "35")
-        case .sakura: .init("樱吹雪", .blossom, 0x9D466D, 0xFFC9DC, "SAKURA")
-        case .comet: .init("银尾彗星", .comet, 0x425384, 0xABDDF2, "COMET")
-        default: nil
+            design.draw(in: context)
         }
     }
 }
 
 private struct GarageWrap {
     enum Motif {
-        case radish, sound, pulse, ghost, panda, koi, orca, tiger, monogram, signature, mountain
-        case belt, checker, rally, number, roundel, letter, film, blossom, comet
+        case slash, racing, flame, roundel, wave, petals, bubbles, type
+        case koi, tiger, orca, mascot, stars
     }
 
     let title: String
@@ -872,6 +720,8 @@ private struct GarageWrap {
     let primary: Int
     let accent: Int
     let mark: String
+    private let ink = 0x161A25
+    private let paper = 0xF3F2E9
 
     init(_ title: String, _ motif: Motif, _ primary: Int, _ accent: Int, _ mark: String) {
         self.title = title
@@ -881,133 +731,131 @@ private struct GarageWrap {
         self.mark = mark
     }
 
-    func drawHood(in context: CGContext) {
-        let canvas = DoorCanvas(context: context, mirrored: false)
-        if [.belt, .checker, .rally, .roundel, .number].contains(motif) {
-            canvas.polygon(primary, [(0.72, 0.479), (1, 0.470), (1, 0.503), (0.79, 0.508)])
-            canvas.polygon(accent, [(0.77, 0.515), (1, 0.511), (1, 0.524), (0.80, 0.530)])
+    func draw(in context: CGContext) {
+        let hood = WrapCanvas(context: context, mirrored: true)
+        // Body-space UVs continue over the panel seams and both halves of the hood.
+        hood.polygon(primary, [(0.70, 0.45), (0.93, 0.415), (1, 0.44), (1, 0.56), (0.93, 0.585), (0.70, 0.55), (0.79, 0.50)])
+        hood.polygon(accent, [(0.78, 0.492), (0.88, 0.474), (1, 0.485), (1, 0.502), (0.89, 0.487)])
+        hood.polygon(accent, [(0.83, 0.513), (0.94, 0.51), (1, 0.52), (1, 0.533), (0.91, 0.524)])
+        if motif == .roundel || motif == .racing {
+            hood.oval(paper, 0.855, 0.476, 0.070, 0.052)
+            hood.text(mark, x: 0.890, y: 0.502, size: 0.037, color: ink)
+        } else if motif == .mascot {
+            character(hood, x: 0.88, y: 0.505, width: 0.092, height: 0.064)
         } else {
-            canvas.spark(accent, x: 0.89, y: 0.50, size: 0.035)
+            hood.spark(accent, x: 0.885, y: 0.535, size: 0.022)
+        }
+
+        for mirrored in [false, true] {
+            context.saveGState()
+            if mirrored {
+                context.translateBy(x: 0, y: 1)
+                context.scaleBy(x: 1, y: -1)
+            }
+            drawFlank(WrapCanvas(context: context, mirrored: mirrored))
+            context.restoreGState()
         }
     }
 
-    func draw(in context: CGContext, mirrored: Bool) {
-        let canvas = DoorCanvas(context: context, mirrored: mirrored)
-        let cream = 0xFFF5E5
-        let black = 0x252331
+    private func drawFlank(_ canvas: WrapCanvas) {
+        canvas.polygon(primary, [(0, 0.16), (0.08, 0.34), (0.24, 0.38), (0.44, 0.329),
+                                 (0.63, 0.353), (0.79, 0.429), (1, 0.451), (1, 0.306),
+                                 (0.82, 0.27), (0.66, 0.215), (0.36, 0.185), (0.12, 0.15)])
         switch motif {
-        case .radish, .ghost, .panda:
-            canvas.ribbon(motif == .ghost ? primary : accent, lift: 0.019, thickness: motif == .ghost ? 0.13 : 0.066)
-            canvas.ribbon(motif == .ghost ? 0xC2AADF : primary, lift: -0.019, thickness: 0.049)
-            canvas.oval(motif == .radish ? 0xF68BAC : cream, 0.40, 0.249, 0.18, 0.096)
-            if motif == .radish {
-                canvas.oval(accent, 0.46, 0.329, 0.037, 0.060)
-                canvas.oval(0x378B68, 0.50, 0.326, 0.061, 0.036)
-                canvas.polygon(0xF68BAC, [(0.439, 0.271), (0.471, 0.221), (0.535, 0.264)])
-            } else if motif == .panda {
-                canvas.oval(black, 0.409, 0.316, 0.050, 0.037)
-                canvas.oval(black, 0.521, 0.316, 0.050, 0.037)
-                canvas.oval(black, 0.438, 0.275, 0.034, 0.028)
-                canvas.oval(black, 0.510, 0.275, 0.034, 0.028)
+        case .slash:
+            canvas.polygon(accent, [(0.08, 0.329), (0.26, 0.370), (0.49, 0.308), (0.64, 0.312),
+                                    (0.95, 0.418), (0.78, 0.337), (0.56, 0.270), (0.36, 0.301)])
+            canvas.polygon(paper, [(0.31, 0.285), (0.48, 0.224), (0.65, 0.239), (0.89, 0.322), (0.59, 0.254)])
+            canvas.text(mark, x: 0.53, y: 0.300, size: 0.068, color: ink)
+        case .racing, .roundel:
+            canvas.ribbon(accent, lift: -0.009, thickness: 0.037)
+            canvas.ribbon(paper, lift: -0.022, thickness: 0.009)
+            if motif == .roundel {
+                canvas.oval(paper, 0.40, 0.251, 0.17, 0.110)
             } else {
-                canvas.polygon(cream, [(0.41, 0.279), (0.401, 0.229), (0.465, 0.247), (0.513, 0.225), (0.575, 0.252), (0.568, 0.292)])
-            }
-            canvas.oval(black, 0.446, 0.283, 0.013, 0.013)
-            canvas.oval(black, 0.519, 0.283, 0.013, 0.013)
-            canvas.spark(cream, x: 0.62, y: 0.316, size: 0.018)
-            canvas.spark(cream, x: 0.35, y: 0.295, size: 0.015)
-            canvas.text(mark, x: 0.68, y: 0.275, size: 0.030, color: black)
-        case .sound, .pulse:
-            canvas.ribbon(primary, lift: 0.013, thickness: 0.090)
-            for index in 0..<25 {
-                let x = 0.20 + CGFloat(index) * 0.024
-                let envelope = 1 - CGFloat(abs(index - 12)) / 15
-                let h = 0.009 + abs(sin(CGFloat(index) * 1.9)) * (0.016 + 0.054 * envelope)
-                canvas.oval(index.isMultiple(of: 3) ? cream : accent, x, 0.26 - h / 2, 0.007, h)
-            }
-            canvas.text(mark, x: 0.49, y: 0.321, size: 0.034, color: cream)
-        case .koi, .orca:
-            canvas.ribbon(primary, lift: -0.014, thickness: 0.080)
-            canvas.ribbon(accent, lift: -0.003, thickness: 0.013)
-            for i in 0..<(motif == .koi ? 3 : 2) {
-                let x = 0.33 + CGFloat(i) * 0.145
-                let y = i.isMultiple(of: 2) ? 0.300 : 0.253
-                canvas.oval(cream, x, y, 0.128, 0.045)
-                canvas.oval(primary, x + 0.029, y + 0.013, 0.069, 0.031)
-                canvas.polygon(accent, [(x + 0.020, y + 0.022), (x - 0.027, y + 0.041), (x - 0.023, y + 0.005)])
-                canvas.oval(black, x + 0.104, y + 0.024, 0.009, 0.010)
-            }
-        case .tiger:
-            canvas.ribbon(accent, lift: 0.010, thickness: 0.105)
-            for i in 0..<9 {
-                let x = 0.13 + CGFloat(i) * 0.078
-                let y = 0.24 + sin(CGFloat(i) * 0.84) * 0.038
-                canvas.polygon(i.isMultiple(of: 3) ? black : primary,
-                               [(x, y + 0.071), (x + 0.066, y + 0.063), (x + 0.027, y - 0.015), (x + 0.025, y + 0.038)])
-            }
-        case .monogram, .signature, .letter:
-            canvas.ribbon(primary, lift: 0.014, thickness: 0.104)
-            canvas.ribbon(accent, lift: 0.066, thickness: 0.012)
-            if motif == .monogram {
-                for row in 0..<2 {
-                    for col in 0..<8 {
-                        canvas.spark(accent, x: 0.22 + CGFloat(col) * 0.078, y: 0.241 + CGFloat(row) * 0.045, size: 0.010)
-                    }
+                canvas.polygon(paper, [(0.39, 0.252), (0.54, 0.243), (0.58, 0.338), (0.43, 0.349)])
+                for index in 0..<5 {
+                    canvas.oval(accent, 0.15 + CGFloat(index) * 0.026, 0.303, 0.016, 0.017)
                 }
             }
-            canvas.text(mark, x: 0.49, y: 0.286, size: motif == .letter ? 0.108 : 0.054, color: cream, serif: motif == .signature)
-        case .mountain, .rally:
-            canvas.polygon(primary, [(0.08, 0.180), (0.23, 0.222), (0.39, 0.345), (0.49, 0.294), (0.59, 0.347), (0.70, 0.269), (0.89, 0.281), (0.78, 0.181)])
-            canvas.polygon(accent, [(0.30, 0.272), (0.39, 0.345), (0.47, 0.303), (0.40, 0.307), (0.36, 0.275)])
-            canvas.polygon(accent, [(0.51, 0.300), (0.59, 0.347), (0.67, 0.290), (0.60, 0.309), (0.58, 0.294)])
-            canvas.text(mark, x: 0.56, y: 0.252, size: 0.044, color: cream)
-        case .belt, .checker, .number, .roundel:
-            canvas.polygon(primary, [(0.05, 0.205), (0.38, 0.245), (0.89, 0.337), (0.81, 0.277), (0.52, 0.212), (0.06, 0.175)])
-            canvas.polygon(accent, [(0.09, 0.222), (0.39, 0.261), (0.90, 0.356), (0.88, 0.338), (0.38, 0.246), (0.06, 0.210)])
-            if motif == .checker {
-                for row in 0..<3 {
-                    for col in 0..<9 where (row + col).isMultiple(of: 2) {
-                        let x = 0.16 + CGFloat(col) * 0.038
-                        let y = 0.22 + CGFloat(row) * 0.020 + CGFloat(col) * 0.007
-                        canvas.polygon(cream, [(x, y), (x + 0.034, y + 0.006), (x + 0.043, y + 0.025), (x + 0.009, y + 0.019)])
-                    }
+            canvas.text(mark, x: 0.485, y: 0.302, size: 0.105, color: ink)
+        case .wave, .flame:
+            canvas.ribbon(accent, lift: 0.016, thickness: 0.066)
+            canvas.ribbon(motif == .flame ? 0xFFAD5B : paper, lift: 0.023, thickness: 0.012)
+            canvas.ribbon(ink, lift: -0.015, thickness: 0.023)
+            if motif == .flame {
+                for index in 0..<4 {
+                    let x = 0.19 + CGFloat(index) * 0.12
+                    canvas.polygon(accent, [(x, 0.264), (x - 0.072, 0.338), (x + 0.096, 0.293)])
                 }
-                canvas.text(mark, x: 0.61, y: 0.284, size: 0.042, color: black)
-            } else {
-                if motif == .roundel { canvas.oval(cream, 0.407, 0.228, 0.170, 0.124) }
-                if motif == .number { canvas.polygon(primary, [(0.37, 0.224), (0.56, 0.224), (0.61, 0.347), (0.42, 0.347)]) }
-                canvas.text(mark, x: 0.49, y: 0.292, size: 0.090, color: motif == .roundel ? black : motif == .number ? accent : cream)
             }
-        case .film:
-            canvas.ribbon(primary, lift: 0.01, thickness: 0.105)
-            for i in 0..<12 {
-                let x = 0.18 + CGFloat(i) * 0.053
-                let color = [accent, 0xF17C83, 0x68C7AC, 0x72B7E6][i % 4]
-                canvas.polygon(color, [(x, 0.231), (x + 0.045, 0.231), (x + 0.063, 0.303), (x + 0.018, 0.303)])
-                canvas.oval(cream, x + 0.020, 0.312, 0.014, 0.007)
-            }
-        case .blossom, .comet:
-            canvas.ribbon(primary, lift: 0.010, thickness: 0.105)
-            canvas.ribbon(accent, lift: 0.004, thickness: 0.032)
-            for i in 0..<13 {
-                let x = 0.19 + CGFloat(i) * 0.052
-                let y = 0.268 + sin(CGFloat(i) * 2.37) * 0.057
-                let size: CGFloat = i.isMultiple(of: 3) ? 0.020 : 0.010
-                if motif == .blossom {
-                    for petal in 0..<5 {
-                        let angle = CGFloat(petal) * 2 * .pi / 5
-                        canvas.oval(accent, x + cos(angle) * size, y + sin(angle) * size * 0.64, size, size * 0.64)
-                    }
-                    canvas.oval(cream, x, y, size * 0.65, size * 0.46)
+            canvas.text(mark, x: 0.57, y: 0.297, size: 0.058, color: ink)
+        case .type:
+            canvas.ribbon(accent, lift: -0.027, thickness: 0.046)
+            canvas.text(mark, x: 0.50, y: 0.301, size: 0.108, color: paper)
+        case .petals, .bubbles, .stars:
+            canvas.ribbon(accent, lift: -0.034, thickness: 0.017)
+            for index in 0..<14 {
+                let x = 0.19 + CGFloat(index) * 0.049
+                let y = 0.251 + CGFloat((index * 7) % 9) * 0.012
+                let size = 0.012 + CGFloat(index % 3) * 0.006
+                if motif == .stars {
+                    canvas.spark(index.isMultiple(of: 2) ? accent : paper, x: x, y: y, size: size)
                 } else {
-                    canvas.spark(i.isMultiple(of: 3) ? accent : cream, x: x, y: y, size: size)
+                    canvas.oval(accent, x, y, size, size * (motif == .petals ? 0.54 : 0.86))
+                    canvas.oval(paper, x + size * 0.2, y + size * 0.13, size * 0.29, size * 0.26)
                 }
             }
+            canvas.text(mark, x: 0.51, y: 0.306, size: 0.060, color: paper)
+        case .koi, .orca:
+            canvas.ribbon(motif == .koi ? 0x356C8C : accent, lift: -0.006, thickness: 0.066)
+            canvas.ribbon(paper, lift: -0.015, thickness: 0.013)
+            canvas.oval(motif == .koi ? accent : ink, 0.40, 0.266, 0.21, 0.074)
+            canvas.polygon(motif == .koi ? accent : ink, [(0.41, 0.293), (0.33, 0.267), (0.35, 0.311), (0.32, 0.333)])
+            canvas.polygon(motif == .koi ? 0xF48976 : ink, [(0.47, 0.327), (0.51, 0.366), (0.54, 0.327)])
+            canvas.oval(paper, 0.542, 0.288, 0.028, 0.015)
+            canvas.oval(ink, 0.565, 0.309, 0.010, 0.011)
+            canvas.text(mark, x: 0.69, y: 0.291, size: 0.047, color: paper)
+        case .tiger:
+            for index in 0..<9 {
+                let x = 0.13 + CGFloat(index) * 0.082
+                canvas.polygon(accent, [(x, 0.377), (x + 0.055, 0.349), (x + 0.035, 0.306), (x + 0.097, 0.255), (x + 0.011, 0.285)])
+            }
+            canvas.ribbon(ink, lift: -0.029, thickness: 0.041)
+            canvas.text(mark, x: 0.51, y: 0.257, size: 0.064, color: paper)
+        case .mascot:
+            canvas.ribbon(accent, lift: 0.005, thickness: 0.049)
+            character(canvas, x: 0.49, y: 0.31, width: 0.192, height: 0.105)
+            canvas.spark(paper, x: 0.33, y: 0.343, size: 0.020)
+            canvas.spark(paper, x: 0.65, y: 0.35, size: 0.016)
+            canvas.text(mark, x: 0.69, y: 0.291, size: 0.056, color: ink)
         }
+    }
+
+    private func character(_ canvas: WrapCanvas, x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) {
+        if mark == "PANDA" {
+            canvas.oval(ink, x - width * 0.52, y + height * 0.30, width * 0.33, height * 0.40)
+            canvas.oval(ink, x + width * 0.20, y + height * 0.30, width * 0.33, height * 0.40)
+        } else if mark == "ENCORE" {
+            canvas.oval(0x91D47C, x - width * 0.26, y + height * 0.35, width * 0.29, height * 0.48)
+            canvas.oval(0x42AA73, x + width * 0.02, y + height * 0.35, width * 0.32, height * 0.40)
+        }
+        canvas.oval(mark == "ENCORE" ? accent : paper, x - width / 2, y - height / 2, width, height)
+        if mark == "BOO" {
+            canvas.polygon(paper, [(x - width / 2, y), (x - width * 0.50, y - height * 0.65),
+                                   (x - width * 0.19, y - height * 0.38), (x + width * 0.03, y - height * 0.61),
+                                   (x + width * 0.23, y - height * 0.38), (x + width * 0.50, y - height * 0.62), (x + width / 2, y)])
+        } else if mark == "ENCORE" {
+            canvas.polygon(accent, [(x - width * 0.39, y - height * 0.19), (x - width * 0.10, y - height * 0.73), (x + width * 0.37, y - height * 0.26)])
+        }
+        for offset: CGFloat in [-0.26, 0.13] {
+            canvas.oval(ink, x + width * offset, y - height * 0.06, width * (mark == "PANDA" ? 0.21 : 0.12), height * 0.24)
+        }
+        canvas.oval(ink, x - width * 0.06, y - height * 0.22, width * 0.12, height * 0.09)
     }
 }
 
-private struct DoorCanvas {
+private struct WrapCanvas {
     let context: CGContext
     let mirrored: Bool
 
@@ -1042,8 +890,8 @@ private struct DoorCanvas {
         context.fillPath()
     }
 
-    func text(_ value: String, x: CGFloat, y: CGFloat, size: CGFloat, color: Int, serif: Bool = false) {
-        let fontName = (serif ? "Georgia-BoldItalic" : "HelveticaNeue-CondensedBlack") as CFString
+    func text(_ value: String, x: CGFloat, y: CGFloat, size: CGFloat, color: Int) {
+        let fontName = "HelveticaNeue-CondensedBlack" as CFString
         let attributes: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName(fontName, 64, nil),
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): GaragePaint.color(color).cgColor,

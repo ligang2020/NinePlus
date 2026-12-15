@@ -306,7 +306,9 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                     default: floor.diffuse.contents = Self.asphaltTexture
                     }
                 }
-                floor.multiply.contents = GaragePaint.color(isDay ? 0xFFFFFF : 0x74869A)
+                floor.multiply.contents = surface == nil && !wet
+                    ? GaragePaint.color(backdrop.floor)
+                    : GaragePaint.color(isDay ? 0xFFFFFF : 0x74869A)
                 floor.roughness.contents = wet ? 0.41 : 0.94
                 let overcast = snowy || wet || weather == .cloudy
                 key.intensity = isDay ? (overcast ? 565 : 660) : 400
@@ -318,9 +320,9 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 if previous?.backdrop != backdrop || previous?.isDay != isDay {
                     scene.lightingEnvironment.contents = Self.environment(for: backdrop, daylight: isDay)
                 }
-                mesh?.lamps.forEach { $0.emission.intensity = driving ? (isDay ? 1.1 : 1.8) : 0 }
-                mesh?.tailLamps.forEach { $0.emission.intensity = driving || charging ? (isDay ? 1.4 : 2.1) : 0 }
-                spotlights.forEach { $0.intensity = driving ? (isDay ? 300 : 880) : 0 }
+                mesh?.lamps.forEach { $0.emission.intensity = driving ? (isDay ? 2.1 : 2.7) : 0 }
+                mesh?.tailLamps.forEach { $0.emission.intensity = driving || charging ? (isDay ? 2.2 : 2.8) : 0 }
+                spotlights.forEach { $0.intensity = driving ? (isDay ? 350 : 920) : 0 }
                 SCNTransaction.commit()
                 // Selection can change the vehicle state. Keep the base floor under its rig
                 // at the same opacity while the road markings and wheels change independently.
@@ -338,6 +340,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                         groundNode.runAction(blend, forKey: "surfaceOpacity")
                     }
                 }
+                drivingEffects.setDrive(active: driving, metersPerSecond: visualSpeed(driving: driving, speed: speed, motion: motion), isDay: isDay)
                 chargingStation.setActive(charging, motion: motion)
                 updateCameraFraming(charging: charging)
                 if charging {
@@ -384,13 +387,10 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 mesh?.wheels.forEach { $0.removeAction(forKey: "rollIn") }
             }
 
-            // Quantizing updates prevents jitter when the GPS speed fluctuates.
-            let kmh = speed.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } ?? 15
-            let roundedSpeed = (min(kmh, 120) / 2).rounded() * 2
-            let metersPerSecond = driving && motion ? max(roundedSpeed, 8) / 3.6 : 0
+            let metersPerSecond = visualSpeed(driving: driving, speed: speed, motion: motion)
             if driveSpeed != metersPerSecond {
                 driveSpeed = metersPerSecond
-                drivingEffects.setSpeed(metersPerSecond)
+                drivingEffects.setDrive(active: driving, metersPerSecond: metersPerSecond, isDay: isDay)
                 let circumference = 2 * Double.pi * 0.345
                 let revolutionsPerSecond = CGFloat(metersPerSecond / circumference)
                 for wheel in mesh?.wheels ?? [] {
@@ -408,9 +408,18 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 }
             }
             view.preferredFramesPerSecond = 60
-            view.rendersContinuously = false
+            view.rendersContinuously = driving && motion
             // SceneKit must render manual gestures even with Reduce Motion enabled.
             view.isPlaying = true
+        }
+
+        private func visualSpeed(driving: Bool, speed: Double?, motion: Bool) -> Double {
+            guard driving, motion else { return 0 }
+            let kmh = speed.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } ?? 13
+            // Keep the road moving while unlocked at 0 km/h, and cap visual motion
+            // so the spokes and lane markers remain legible at higher GPS speeds.
+            let roundedSpeed = (min(kmh, 68) / 2).rounded() * 2
+            return max(roundedSpeed, 11) / 3.6
         }
 
         private func applyPaint(_ paint: PaintAppearance) {
