@@ -150,10 +150,11 @@ struct TeslaModel3SceneView: UIViewRepresentable {
         override init() {
             super.init()
             scene.background.contents = UIColor.clear
-            scene.rootNode.addChildNode(rig)
-            rig.addChildNode(turntable)
+            scene.rootNode.addChildNode(turntable)
+            // Keep the road in place while the car and its contact shadows enter together.
+            turntable.addChildNode(rig)
             if let mesh {
-                turntable.addChildNode(mesh.car)
+                rig.addChildNode(mesh.car)
                 installCalipers(on: mesh)
             }
             turntable.addChildNode(drivingEffects.node)
@@ -165,7 +166,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
             let cabinLightNode = SCNNode()
             cabinLightNode.position = SCNVector3(0.02, 1.25, 0)
             cabinLightNode.light = cabinLight
-            turntable.addChildNode(cabinLightNode)
+            rig.addChildNode(cabinLightNode)
 
             target.position = SCNVector3(0, 0.35, 0)
             scene.rootNode.addChildNode(target)
@@ -264,7 +265,7 @@ struct TeslaModel3SceneView: UIViewRepresentable {
                 node.light = light
                 node.position = SCNVector3(2.29, 0.62, z)
                 node.eulerAngles = SCNVector3(-0.17, -Float.pi / 2, 0)
-                turntable.addChildNode(node)
+                rig.addChildNode(node)
                 spotlights.append(light)
             }
 
