@@ -2,8 +2,13 @@ name: Build unsigned IPA
 
 on:
   push:
+    tags:
+      - v67
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -21,14 +26,14 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Verify v52 metadata
+      - name: Verify v67 metadata
         run: |
           xcodebuild -showBuildSettings \
             -project NinebotDebug.xcodeproj \
             -scheme NinebotDebug \
             | tee build-settings.txt
-          grep -q 'MARKETING_VERSION = 5.2' build-settings.txt
-          grep -q 'CURRENT_PROJECT_VERSION = 52' build-settings.txt
+          grep -q 'MARKETING_VERSION = 6.7' build-settings.txt
+          grep -q 'CURRENT_PROJECT_VERSION = 67' build-settings.txt
 
       - name: Build (no code signing)
         run: |
@@ -47,15 +52,29 @@ jobs:
         run: |
           APP="build/Build/Products/Release-iphoneos/NinebotDebug.app"
           test -d "$APP"
-          rm -rf Payload NinebotDebug-unsigned.ipa
+          IPA="NinebotDebug-v67-unsigned.ipa"
+          rm -rf Payload "$IPA"
           mkdir -p Payload
           cp -R "$APP" Payload/
-          zip -qry NinebotDebug-unsigned.ipa Payload
-          shasum -a 256 NinebotDebug-unsigned.ipa
-          ls -lh NinebotDebug-unsigned.ipa
+          zip -qry "$IPA" Payload
+          shasum -a 256 "$IPA" > "$IPA.sha256"
+          cat "$IPA.sha256"
+          ls -lh "$IPA"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: NinebotDebug-unsigned-ipa
-          path: NinebotDebug-unsigned.ipa
+          name: NinebotDebug-v67-unsigned-ipa
+          path: |
+            NinebotDebug-v67-unsigned.ipa
+            NinebotDebug-v67-unsigned.ipa.sha256
           retention-days: 30
+
+      - name: Publish v67 GitHub release
+        if: github.ref == 'refs/tags/v67'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: NinebotDebug v67
+          generate_release_notes: true
+          files: |
+            NinebotDebug-v67-unsigned.ipa
+            NinebotDebug-v67-unsigned.ipa.sha256

@@ -1,4 +1,4 @@
-# NinebotDebug for iOS（九号调试 · iOS 原生移植 · v52）
+# NinebotDebug for iOS（九号调试 · iOS 原生移植 · v67）
 
 上游 Android 项目 [EVWD1337/NinebotDebug](https://github.com/EVWD1337/NinebotDebug) 的 iOS 重写版：
 SwiftUI 界面 + CoreBluetooth，协议层（Encryption2 / TEA / IAP）与 Java 版逐函数对应。
@@ -28,7 +28,8 @@ Sources/
     Theme.swift                  深色主题组件
 Resources/
   Firmware/*.bin                 13 个推荐固件（与上游一致）
-  Assets.xcassets/AppIcon        1024 图标
+  Assets.xcassets/AppIcon        1024 红色 Tesla 风格图标
+  Assets.xcassets/CarHero        视频主题红色 3D 车辆展示图
 project.yml                      XcodeGen 工程描述
 .github/workflows/ios.yml        macOS 构建 + 产出未签名 IPA
 ```
@@ -45,9 +46,9 @@ cd NinebotDebug-iOS
 `NinebotDebug-unsigned.ipa` 下载到 `/var/minis/shared/`。
 失败时会打印失败的步骤名和 run 链接。
 
-v52 首页参考提供的视频控制动线重新设计：车辆首页、续航、电量、充电场景、寻车双闪、开机灯效和轮毂动画集中在「车辆」页；原有 BLE 连接、Encryption2 认证、固件校验/写入、灯条、日志和免责声明保留在「诊断」页。
+v67 首页按提供的视频 UI 主题重新设计：深色沉浸式车辆中控、红色 3D 车辆展示、续航/电量/里程/系统状态卡片，以及锁车、车灯、寻车和环境模式快捷操作集中在「车辆」页；原有 BLE 连接、Encryption2 认证、固件校验/写入、灯条、日志和免责声明保留在「诊断」页。
 
-说明：当前项目已有协议层没有公开寻车、远程开机或充电控制帧，因此 v52 的这些新交互是本地状态驱动的 UI/动画层，不会伪造 BLE 写入。真实车辆连接和固件操作仍通过原有 CoreBluetooth 流程执行。
+说明：当前项目已有协议层没有公开锁车、远程开机、寻车或环境控制帧，因此 v67 首页的这些新交互是本地状态驱动的 UI/动画层，不会伪造 BLE 写入。真实车辆连接和固件操作仍通过原有 CoreBluetooth 流程执行。
 
 Token 权限：
 - Classic PAT：`repo` + `workflow`（要自动建库）

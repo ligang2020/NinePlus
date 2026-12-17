@@ -86,7 +86,7 @@ final class AppModel: ObservableObject {
     @Published var lastRGB = Color(red: 1.0, green: 0.25, blue: 0.63)
     @Published var rgbForceWhiteChannel = true
     @Published var rgbUseResponseWrite = true
-    @Published var appearance: AppearanceMode = .light
+    @Published var appearance: AppearanceMode = .dark
     @Published var selfTestLines: [String] = []
     private var otaStartedAt = Date()
     private var otaLastAt: Date?

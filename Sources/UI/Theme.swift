@@ -17,11 +17,11 @@ private func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
 }
 
 extension Color {
-    static let nbBackground = dyn(0xF4F6F9, 0x05070A)
-    static let nbBackgroundTop = dyn(0xFFFFFF, 0x0C1622)
-    static let nbCard = dyn(0xFFFFFF, 0x0C1018)
-    static let nbCardDeep = dyn(0xEEF2F7, 0x080B11)
-    static let nbStroke = dyn(0xDCE3EC, 0x1C2532)
+    static let nbBackground = dyn(0xF4F6F9, 0x0A0A0C)
+    static let nbBackgroundTop = dyn(0xFFFFFF, 0x121214)
+    static let nbCard = dyn(0xFFFFFF, 0x1B1B1E)
+    static let nbCardDeep = dyn(0xEEF2F7, 0x101013)
+    static let nbStroke = dyn(0xDCE3EC, 0x2B2B30)
     static let nbAccent = dyn(0x0B8F52, 0x35F0A3)
     static let nbOnAccent = dyn(0xFFFFFF, 0x000000)
     static let nbText = dyn(0x10151C, 0xFFFFFF)
