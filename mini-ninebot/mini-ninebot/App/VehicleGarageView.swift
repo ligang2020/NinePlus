@@ -93,8 +93,8 @@ struct VehicleGarageView: View {
 
     private var state: NinebotVehicleState { snapshot.state }
     private var isCharging: Bool { state.isCharging == true }
-    // Lock telemetry drives the animation even when the current GPS speed is zero.
-    private var isDriving: Bool { state.isLocked == false && !isCharging }
+    // Use movement telemetry even if lock status is stale or unavailable.
+    private var isDriving: Bool { state.isRideActive }
     private var weather: TeslaWeather? { appearance.weather(liveWeather) }
     private var range: Double? { state.localEstimatedMileage ?? state.endurance ?? state.aiEstimatedMileage }
     private var ink: Color { .white }
@@ -110,8 +110,8 @@ struct VehicleGarageView: View {
                 .strokeBorder(.white.opacity(0.13), lineWidth: 1)
                 .allowsHitTesting(false)
         }
-        .onChange(of: isDriving) { _, driving in
-            if driving { cabin = HighlandCabin() }
+        .onChange(of: isDriving || isCharging) { _, inUse in
+            if inUse { cabin = HighlandCabin() }
         }
         .onChange(of: entranceID) { _, _ in cabin = HighlandCabin() }
         .sheet(isPresented: $showsAppearance) {
@@ -139,7 +139,8 @@ struct VehicleGarageView: View {
                 .padding(.horizontal, 18)
                 .padding(.top, 18)
                 .zIndex(1)
-            stage.frame(height: chargingPage ? 265 : 298)
+            // Match the home stage on the charging tab as well, including wide layouts.
+            stage.frame(height: 298)
             footer
                 .padding(.horizontal, 18)
                 .padding(.bottom, 17)
@@ -154,7 +155,7 @@ struct VehicleGarageView: View {
     private func carStage(isDay: Bool) -> GarageCarStage {
         let onPanelTap: ((HighlandPanel) -> Void)?
         let screenTap: (() -> Void)?
-        if chargingPage || isDriving {
+        if chargingPage || isDriving || isCharging {
             onPanelTap = nil
             screenTap = nil
         } else {
@@ -169,7 +170,7 @@ struct VehicleGarageView: View {
             speed: state.currentSpeedKmh,
             isCharging: isCharging,
             entranceID: entranceID,
-            cabin: isDriving ? HighlandCabin() : cabin,
+            cabin: (isDriving || isCharging) ? HighlandCabin() : cabin,
             onPanelTap: onPanelTap,
             onScreenTap: screenTap
         )
@@ -271,7 +272,7 @@ struct VehicleGarageView: View {
     }
 
     private func togglePanel(_ panel: HighlandPanel) {
-        guard !isDriving else { return }
+        guard !isDriving, !isCharging else { return }
         if cabin.openPanels.contains(panel) {
             cabin.openPanels.remove(panel)
         } else {

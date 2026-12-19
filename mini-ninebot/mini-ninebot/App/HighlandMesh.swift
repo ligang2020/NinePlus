@@ -71,6 +71,7 @@ struct HighlandMesh {
     var panels: [HighlandPanel: SCNNode] = [:]
     var screen: SCNMaterial?
     var lamps = [SCNMaterial]()
+    var headlightLenses = [SCNMaterial]()
     var tailLamps = [SCNMaterial]()
     var glass = [SCNMaterial]()
     var paint = [SCNMaterial]()
@@ -170,7 +171,11 @@ struct HighlandMesh {
                     }
                     material.metalness.contents = 0.04
                     material.roughness.contents = 0.22
-                    glass.append(material)
+                    if part.part == "headlightLens" {
+                        headlightLenses.append(material)
+                    } else {
+                        glass.append(material)
+                    }
                 }
                 // The exterior panels use material 9. Material 10 is used by the badges.
                 if part.material == 9 {

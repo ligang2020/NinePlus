@@ -6,104 +6,43 @@ import simd
 @MainActor
 final class HighlandChargingStation {
     let node = SCNNode()
-    let light = SCNLight()
-    private let pulses = SCNNode()
-
     init() {
-        node.isHidden = true
-        let shell = Self.material(UIColor(white: 0.60, alpha: 1), roughness: 0.36)
-        let trim = Self.material(UIColor(white: 0.10, alpha: 1), roughness: 0.48)
-        let rubber = Self.material(UIColor(white: 0.045, alpha: 1), roughness: 0.72)
-        let mint = UIColor(red: 0.24, green: 1, blue: 0.72, alpha: 1)
-        let indicator = Self.material(mint, roughness: 0.28)
+        let shell = Self.material(UIColor(white: 0.78, alpha: 1), roughness: 0.40)
+        let trim = Self.material(UIColor(white: 0.13, alpha: 1), roughness: 0.48)
+        let rubber = Self.material(UIColor(white: 0.075, alpha: 1), roughness: 0.72)
+        let mint = UIColor(red: 0.29, green: 0.96, blue: 0.72, alpha: 1)
+        let indicator = Self.material(mint, roughness: 0.26)
         indicator.emission.contents = mint
-        indicator.emission.intensity = 0.9
+        indicator.emission.intensity = 0.85
 
+        // Keep the post near the rear quarter, inside the parked-car framing.
         let tower = SCNNode()
-        tower.position = SCNVector3(-2.30, 0, -1.86)
+        tower.position = SCNVector3(-2.13, 0, -0.94)
         tower.eulerAngles.y = -0.59
         node.addChildNode(tower)
-        Self.box(in: tower, size: SIMD3(0.35, 0.07, 0.25), at: SIMD3(0, 0.035, 0), radius: 0.027, material: trim)
-        Self.box(in: tower, size: SIMD3(0.26, 1.30, 0.19), at: SIMD3(0, 0.69, 0), radius: 0.060, material: shell)
-        Self.box(in: tower, size: SIMD3(0.193, 0.43, 0.033), at: SIMD3(0, 1.06, -0.088), radius: 0.015, material: trim)
-        Self.box(in: tower, size: SIMD3(0.108, 0.096, 0.006), at: SIMD3(0, 1.12, -0.108), radius: 0.012, material: rubber)
-        Self.box(in: tower, size: SIMD3(0.075, 0.009, 0.006), at: SIMD3(0, 1.19, -0.110), radius: 0.003, material: indicator)
+        Self.box(in: tower, size: SIMD3(0.27, 0.055, 0.21), at: SIMD3(0, 0.028, 0), radius: 0.022, material: trim)
+        Self.box(in: tower, size: SIMD3(0.20, 0.97, 0.16), at: SIMD3(0, 0.53, 0), radius: 0.047, material: shell)
+        Self.box(in: tower, size: SIMD3(0.145, 0.27, 0.022), at: SIMD3(0, 0.83, -0.076), radius: 0.015, material: trim)
+        Self.box(in: tower, size: SIMD3(0.068, 0.011, 0.004), at: SIMD3(0, 0.907, -0.089), radius: 0.003, material: indicator)
 
-        // The Model 3 port sits at the outer edge of the left rear light.
+        // The plug stays at the original vehicle port. Only the post and the
+        // free span of the cable have moved; neither changes the camera.
         let port = SIMD3<Float>(-1.894, 0.865, -0.791)
         let plugTip = SIMD3<Float>(-1.93, 0.855, -0.955)
-        let outlet = node.simdConvertPosition(SIMD3(0, 0.59, -0.095), from: tower)
-        let low = SIMD3<Float>(-1.93, 0.108, -1.58)
-        let points = Self.bezier(outlet, SIMD3(-2.11, 0.40, -2.04), SIMD3(-2.17, 0.108, -1.79), low)
-            + Self.bezier(low, SIMD3(-1.69, 0.108, -1.37), SIMD3(-1.98, 0.82, -1.14), plugTip).dropFirst()
-        let cable = SCNNode(geometry: Self.tube(points: points, radius: 0.019, material: rubber))
+        let outlet = node.simdConvertPosition(SIMD3(0.055, 0.45, -0.085), from: tower)
+        let low = SIMD3<Float>(-2.03, 0.19, -1.10)
+        let points = Self.bezier(outlet, SIMD3(-2.10, 0.29, -1.13), SIMD3(-2.11, 0.19, -1.12), low)
+            + Self.bezier(low, SIMD3(-1.91, 0.19, -1.07), SIMD3(-1.95, 0.72, -1.03), plugTip).dropFirst()
+        let cable = SCNNode(geometry: Self.tube(points: points, radius: 0.015, material: rubber))
+        cable.castsShadow = false
         node.addChildNode(cable)
 
         let plug = SCNNode()
         plug.simdPosition = (port + plugTip) * 0.5
         plug.look(at: SCNVector3(port.x, port.y, port.z))
         node.addChildNode(plug)
-        Self.box(in: plug, size: SIMD3(0.088, 0.061, 0.18), at: .zero, radius: 0.022, material: trim)
-        Self.box(in: plug, size: SIMD3(0.052, 0.005, 0.047), at: SIMD3(0, 0.031, -0.035), radius: 0.002, material: indicator)
-
-        light.type = .omni
-        light.color = mint
-        light.attenuationStartDistance = 0
-        light.attenuationEndDistance = 1.6
-        let lightNode = SCNNode()
-        lightNode.simdPosition = port + SIMD3(0, 0.045, -0.12)
-        lightNode.light = light
-        node.addChildNode(lightNode)
-
-        // Short glowing segments follow the cable, with overlapping fades at each end.
-        let glow = SCNMaterial()
-        glow.lightingModel = .constant
-        glow.diffuse.contents = mint
-        glow.emission.contents = mint
-        glow.emission.intensity = 1.4
-        glow.blendMode = .add
-        glow.writesToDepthBuffer = false
-        let lengths = zip(points, points.dropFirst()).reduce(into: [Float(0)]) { sums, pair in
-            sums.append(sums[sums.count - 1] + simd_distance(pair.0, pair.1))
-        }
-        let pulseLength: Float = 0.19
-        let totalLength = lengths[lengths.count - 1]
-        for index in 0..<3 {
-            let packet = SCNNode()
-            for dotIndex in 0..<8 {
-                let dot = SCNSphere(radius: CGFloat(0.025 - Float(dotIndex) * 0.0014))
-                dot.segmentCount = 8
-                dot.firstMaterial = glow
-                let marker = SCNNode(geometry: dot)
-                marker.castsShadow = false
-                marker.renderingOrder = 2
-                packet.addChildNode(marker)
-            }
-            pulses.addChildNode(packet)
-            let travel = SCNAction.customAction(duration: 1.55) { packet, elapsed in
-                let phase = (Float(elapsed) / 1.55 + Float(index) / 3).truncatingRemainder(dividingBy: 1)
-                let head = phase * (totalLength + pulseLength)
-                for (dotIndex, dot) in packet.childNodes.enumerated() {
-                    let distance = head - pulseLength * Float(dotIndex) / 7
-                    let opacity = max(0, min(1, distance / 0.09, (totalLength - distance) / 0.09))
-                    dot.opacity = CGFloat(opacity * (1 - Float(dotIndex) * 0.085))
-                    guard opacity > 0, let end = lengths.firstIndex(where: { $0 >= distance }) else { continue }
-                    let start = end - 1
-                    let fraction = (distance - lengths[start]) / (lengths[end] - lengths[start])
-                    dot.simdPosition = points[start] + (points[end] - points[start]) * fraction
-                }
-            }
-            packet.runAction(.repeatForever(travel))
-        }
-        node.addChildNode(pulses)
-        setActive(false, motion: false)
-    }
-
-    func setActive(_ active: Bool, motion: Bool) {
-        node.isHidden = !active
-        light.intensity = active ? 55 : 0
-        pulses.isHidden = !active || !motion
-        pulses.isPaused = pulses.isHidden
+        Self.box(in: plug, size: SIMD3(0.073, 0.056, 0.18), at: .zero, radius: 0.017, material: trim)
+        Self.box(in: plug, size: SIMD3(0.041, 0.005, 0.041), at: SIMD3(0, 0.029, -0.033), radius: 0.002, material: indicator)
     }
 
     private static func material(_ color: UIColor, roughness: CGFloat) -> SCNMaterial {
@@ -120,6 +59,7 @@ final class HighlandChargingStation {
         shape.firstMaterial = material
         let node = SCNNode(geometry: shape)
         node.simdPosition = position
+        node.castsShadow = false
         parent.addChildNode(node)
     }
 

@@ -11,10 +11,10 @@ struct GaragePrecipitation: View {
     var body: some View {
         if let weather, weather.isWet || weather == .snow || weather == .blizzard {
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || scenePhase != .active)) { timeline in
-                Canvas { context, size in
+                let elapsed = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
+                let crosswind = min(max(wind ?? (weather == .blizzard ? 45 : 13), 0), 85)
+                Canvas(rendersAsynchronously: true) { context, size in
                     guard size.width > 1, size.height > 1 else { return }
-                    let elapsed = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
-                    let crosswind = min(max(wind ?? (weather == .blizzard ? 45 : 13), 0), 85)
                     if foreground && (weather == .storm || weather == .blizzard) {
                         drawGroundHaze(elapsed: elapsed, size: size, context: context,
                                        strength: weather == .blizzard ? 0.25 : weather == .storm ? 0.16 : 0.09)

@@ -36,7 +36,7 @@ struct EliteMobilityShell: View {
                             .toolbarBackground(Color.eliteBackground, for: .navigationBar)
                     }
                 case .dash:
-                    NavigationStack { NinebotDashCockpitView(model: model) }
+                    NavigationStack { RideCockpitView(model: model) }
                 case .charge:
                     EliteChargeView(model: model, weatherModel: weatherModel) {
                         selectedTab = .home

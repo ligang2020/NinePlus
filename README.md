@@ -4,6 +4,14 @@ NineBot+ is a personal iOS app for viewing and managing Ninebot vehicle status,
 with Home Screen widgets, Lock Screen widgets, Siri Shortcuts, trip history,
 location views, and local ride recording.
 
+## NinePlus LiveRide v68
+
+- 停车、行驶和充电共用同一个车模镜头；充电时不再拉远，也不接受捏合缩放。横向拖动仍可旋转车模。
+- 充电桩移到车尾附近，缩短线缆，保留常亮的桩体和插头指示灯。
+- 首页识别到行驶状态即点亮车模前大灯，充电时则关闭前灯，只保留尾灯和充电指示灯。
+- 停车、充电或明确为零车速时，不再持续播放车轮及道路效果。保留 NinePlus 原生仪表，移除外部项目入口。
+- App 与 Widget 版本及构建号均为 **68**。
+
 ## iOS login flow
 
 The iOS app no longer displays a service-address or bearer-token form. The

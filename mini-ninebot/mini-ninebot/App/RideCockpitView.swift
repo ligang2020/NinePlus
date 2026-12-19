@@ -1,9 +1,7 @@
 import SwiftUI
-import UIKit
 
-/// NinePlus-native cockpit inspired by NinebotDash's telemetry-first layouts.
 /// Existing cloud telemetry remains the data source; the community project is linked below.
-struct NinebotDashCockpitView: View {
+struct RideCockpitView: View {
     @ObservedObject var model: NinebotViewModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -35,7 +33,6 @@ struct NinebotDashCockpitView: View {
                 }
                 routeCard
                 styleSelector
-                attribution
             }
             .padding(.horizontal, 18)
             .padding(.top, 14)
@@ -149,24 +146,6 @@ struct NinebotDashCockpitView: View {
             }
         }
         .padding(.horizontal, 2)
-    }
-
-    private var attribution: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("仪表灵感来自 NinebotDash").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.eliteSecondaryText)
-                Text("打开 zyfzsi / NinebotDash 项目").font(.system(size: 10, weight: .regular)).foregroundStyle(Color.eliteSecondaryText)
-            }
-            Spacer(minLength: 0)
-            Button {
-                UIApplication.shared.open(URL(string: "https://github.com/zyfzsi/NinebotDash")!)
-            } label: {
-                Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .bold)).foregroundStyle(accent)
-                    .frame(width: 34, height: 34).background(accent.opacity(0.12), in: Circle())
-            }
-            .accessibilityLabel("在 GitHub 查看 NinebotDash")
-        }
-        .padding(.horizontal, 3).padding(.top, 2)
     }
 
     private var vehicleStatus: String {
